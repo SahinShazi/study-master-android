@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="bn" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Study Master — ষষ্ঠ শ্রেণি থেকে HSC সিলেবাস ট্র্যাকার ও ফোকাস অ্যাপ</title>
+  <meta name="description" content="বাংলাদেশের ষষ্ঠ শ্রেণি থেকে HSC পর্যন্ত সকল শিক্ষার্থীর জন্য ১০০% নেটিভ অ্যান্ড্রয়েড সিলেবাস ট্র্যাকার, পোমোডোরো টাইমার, ডাইনামিক ক্লাস রুটিন ও অফলাইন+ক্লাউড সিঙ্ক অ্যাপ।" />
+  <meta property="og:title" content="Study Master — বাংলাদেশের স্মার্ট সিলেবাস ট্র্যাকার" />
+  <meta property="og:description" content="১০১+ বিষয় ও ৯৭৬+ অধ্যায় ট্র্যাক করুন, ফোকাস টাইমার চালিয়ে পড়ুন এবং ক্লাস রুটিন সাজান — সম্পূর্ণ বিনামূল্যে!" />
+  <meta property="og:image" content="web-assets/logo.png" />
+  <link rel="icon" type="image/png" href="web-assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0d1211;
+      --bg2: #121817;
+      --surface: #19211f;
+      --surface2: #212c29;
+      --line: #2d3a36;
+      --txt: #f1f5f3;
+      --txt2: #a8b6b0;
+      --txt3: #778780;
+      --brand: #34d399;
+      --brand2: #2dd4bf;
+      --brand-deep: #0d6951;
+      --brand-soft: rgba(52, 211, 153, 0.14);
+      --blue: #60a5fa;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --violet: #a78bfa;
+      --shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.65);
+    }
+    html[data-theme="light"] {
+      --bg: #f4f7f6;
+      --bg2: #ebf1ef;
+      --surface: #ffffff;
+      --surface2: #eef3f1;
+      --line: #dce4e1;
+      --txt: #0f172a;
+      --txt2: #475569;
+      --txt3: #64748b;
+      --brand: #0d7a5f;
+      --brand2: #0f8a8c;
+      --brand-deep: #0b6e56;
+      --brand-soft: rgba(13, 122, 95, 0.10);
+      --blue: #2563eb;
+      --amber: #b45309;
+      --rose: #e11d48;
+      --violet: #6d28d9;
+      --shadow: 0 20px 50px -22px rgba(15, 23, 42, 0.18);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Hind Siliguri', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--txt);
+      line-height: 1.65;
+      overflow-x: hidden;
+    }
+    .nf { font-family: 'Outfit', 'Hind Siliguri', sans-serif; font-variant-numeric: tabular-nums; }
+    .container { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+    /* Ambient Hero Glow */
+    .glow {
+      position: fixed; inset: 0; pointer-events: none; z-index: -1;
+      background:
+        radial-gradient(600px circle at 15% 12%, rgba(52, 211, 153, 0.13), transparent 60%),
+        radial-gradient(500px circle at 85% 20%, rgba(45, 212, 191, 0.10), transparent 60%);
+    }
+
+    /* Navbar */
+    header {
+      position: sticky; top: 0; z-index: 50;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 0; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--txt); }
+    .brand img {
+      width: 40px; height: 40px; border-radius: 12px; background: #fff;
+      padding: 3px; border: 1px solid var(--line); object-fit: contain;
+    }
+    .brand-title { font-size: 18px; font-weight: 700; line-height: 1.1; }
+    .brand-sub { font-size: 11px; color: var(--brand); font-weight: 600; }
+    .nav-links { display: flex; align-items: center; gap: 22px; }
+    .nav-links a {
+      text-decoration: none; color: var(--txt2); font-size: 14px; font-weight: 600;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover { color: var(--brand); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .icon-btn {
+      width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line);
+      background: var(--surface); color: var(--txt); cursor: pointer;
+      display: grid; place-items: center; font-size: 16px; transition: 0.2s;
+    }
+    .icon-btn:hover { border-color: var(--brand); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 11px 20px; border-radius: 12px; font-weight: 700; font-size: 14.5px;
+      text-decoration: none; border: 1px solid transparent; cursor: pointer; transition: 0.22s;
+      font-family: inherit;
+    }
+    .btn-pri {
+      background: linear-gradient(135deg, var(--brand), var(--brand2));
+      color: #06281e; box-shadow: 0 10px 26px -10px rgba(52, 211, 153, 0.55);
+    }
+    html[data-theme="light"] .btn-pri { color: #fff; }
+    .btn-pri:hover { transform: translateY(-2px); filter: brightness(1.06); }
+    .btn-sec { background: var(--surface); color: var(--txt); border-color: var(--line); }
+    .btn-sec:hover { border-color: var(--brand); color: var(--brand); }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 48px; align-items: center;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 14px; border-radius: 999px;
+      background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--brand) 38%, transparent);
+      color: var(--brand); font-size: 13px; font-weight: 700; margin-bottom: 18px;
+    }
+    .hero h1 { font-size: clamp(32px, 4.6vw, 52px); line-height: 1.18; font-weight: 700; margin-bottom: 16px; }
+    .hero h1 span {
+      background: linear-gradient(135deg, var(--brand), var(--blue));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .hero p.lead { font-size: 17px; color: var(--txt2); max-width: 560px; margin-bottom: 26px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 28px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: var(--txt3); font-weight: 600; }
+    .hero-meta span { display: inline-flex; align-items: center; gap: 6px; }
+
+    /* Phone Showcase Mockup */
+    .showcase-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+    .phone {
+      width: 300px; border-radius: 36px; padding: 11px;
+      background: linear-gradient(160deg, #273230, #0d1413);
+      border: 2px solid var(--line); box-shadow: var(--shadow);
+      position: relative;
+    }
+    .phone-notch {
+      width: 100px; height: 20px; border-radius: 99px; background: #070b0a;
+      position: absolute; top: 18px; left: 50%; transform: translateX(-50%); z-index: 5;
+    }
+    .phone-screen {
+      background: var(--bg2); border-radius: 26px; overflow: hidden;
+      min-height: 540px; padding: 36px 14px 16px; border: 1px solid var(--line);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .m-hero {
+      border-radius: 16px; padding: 14px; color: #fff;
+      background: linear-gradient(145deg, #0d6951, #166e78 60%, #1a3530);
+    }
+    .m-ring-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+    .m-card {
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: 13px; padding: 11px;
+    }
+    .m-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .m-kpi b { display: block; font-size: 16px; }
+    .m-kpi small { font-size: 10px; color: var(--txt2); }
+    .m-srow { display: flex; align-items: center; gap: 7px; font-size: 11px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+    .m-srow:last-child { border: 0; }
+    .m-mbar { width: 52px; height: 5px; border-radius: 99px; background: var(--surface2); overflow: hidden; flex: none; }
+    .m-mbar i { display: block; height: 100%; background: var(--brand); }
+    .m-nav {
+      margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 6px;
+      font-size: 9px; text-align: center; color: var(--txt3);
+    }
+    .m-nav span.on { background: var(--brand-soft); color: var(--brand); border-radius: 9px; font-weight: 700; padding: 4px 0; }
+    .m-nav span { padding: 4px 0; }
+    .screen-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+    .stab {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--line); background: var(--surface); color: var(--txt2); cursor: pointer;
+    }
+    .stab.on { background: var(--brand); color: #06281e; border-color: var(--brand); }
+    html[data-theme="light"] .stab.on { color: #fff; }
+    .mock-pane { display: none; flex-direction: column; gap: 9px; }
+    .mock-pane.on { display: flex; }
+
+    /* Stats Strip */
+    .stats-strip {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 24px 0 64px;
+    }
+    .stat-box {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+      padding: 22px 16px; text-align: center;
+    }
+    .stat-box b { display: block; font-size: 32px; color: var(--brand); font-weight: 800; line-height: 1.1; }
+    .stat-box span { font-size: 13.5px; color: var(--txt2); font-weight: 600; }
+
+    /* Sections */
+    section { padding: 52px 0; }
+    .sec-head { text-align: center; max-width: 650px; margin: 0 auto 38px; }
+    .sec-head h2 { font-size: clamp(26px, 3.4vw, 38px); font-weight: 700; margin-bottom: 8px; }
+    .sec-head p { color: var(--txt2); font-size: 15.5px; }
+
+    /* Features Grid */
+    .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .feat {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+      padding: 22px; transition: 0.22s;
+    }
+    .feat:hover { transform: translateY(-4px); border-color: var(--brand); }
+    .feat-ic {
+      width: 46px; height: 46px; border-radius: 13px; background: var(--brand-soft);
+      color: var(--brand); display: grid; place-items: center; font-size: 20px; margin-bottom: 14px;
+    }
+    .feat h3 { font-size: 17px; margin-bottom: 6px; }
+    .feat p { font-size: 14px; color: var(--txt2); }
+
+    /* Curriculum Pills */
+    .curr-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    .curr-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+      padding: 18px 14px; text-align: center;
+    }
+    .curr-badge {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: var(--brand-soft); color: var(--brand); font-size: 12px; font-weight: 700; margin-bottom: 8px;
+    }
+    .curr-card h4 { font-size: 16px; margin-bottom: 4px; }
+    .curr-card p { font-size: 12.5px; color: var(--txt2); }
+
+    /* Install Steps */
+    .steps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .step-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 22px;
+    }
+    .step-num {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: linear-gradient(135deg, var(--brand), var(--brand2));
+      color: #06281e; font-weight: 800; display: grid; place-items: center; margin-bottom: 12px;
+    }
+    html[data-theme="light"] .step-num { color: #fff; }
+    .step-card h3 { font-size: 16.5px; margin-bottom: 6px; }
+    .step-card p { font-size: 13.8px; color: var(--txt2); }
+
+    /* Author Card */
+    .author-card {
+      background: linear-gradient(145deg, var(--surface), var(--surface2));
+      border: 1px solid var(--line); border-radius: 24px; padding: 34px;
+      display: flex; align-items: center; gap: 28px; box-shadow: var(--shadow);
+    }
+    .author-card img {
+      width: 116px; height: 116px; border-radius: 50%; object-fit: cover;
+      border: 3px solid var(--brand); flex: none;
+    }
+    .author-card h3 { font-size: 24px; margin-bottom: 2px; }
+    .author-role { color: var(--brand); font-weight: 700; font-size: 13.5px; margin-bottom: 10px; }
+    .author-card p { color: var(--txt2); font-size: 15px; }
+
+    /* FAQ */
+    .faq-list { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+    details.faq {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 15px 18px;
+    }
+    details.faq summary { cursor: pointer; font-weight: 700; font-size: 15.5px; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    details.faq summary::after { content: '+'; color: var(--brand); font-size: 20px; }
+    details.faq[open] summary::after { content: '−'; }
+    details.faq p { margin-top: 10px; font-size: 14px; color: var(--txt2); }
+
+    /* Final CTA */
+    .final-cta {
+      border-radius: 24px; padding: 48px 24px; text-align: center; color: #fff;
+      background: linear-gradient(135deg, #0d6951, #166e78 60%, #134e4a);
+      box-shadow: var(--shadow);
+    }
+    .final-cta h2 { font-size: clamp(24px, 3.6vw, 36px); margin-bottom: 10px; }
+    .final-cta p { opacity: 0.92; max-width: 560px; margin: 0 auto 24px; font-size: 15.5px; }
+
+    /* Footer */
+    footer {
+      margin-top: 64px; padding: 28px 0 36px; border-top: 1px solid var(--line);
+      color: var(--txt3); font-size: 13px;
+    }
+    .foot-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .ver-tag { cursor: default; user-select: none; font-weight: 600; color: var(--txt3); }
+
+    /* Hidden modal (only revealed by secret gesture/key/hash) */
+    .sv-overlay {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center; z-index: 9999; padding: 18px;
+    }
+    .sv-overlay.open { display: flex; }
+    .sv-box {
+      background: var(--surface); border: 1px solid var(--brand); border-radius: 20px;
+      padding: 26px; width: 100%; max-width: 400px; text-align: center; box-shadow: var(--shadow);
+    }
+    .sv-box h3 { font-size: 19px; margin-bottom: 6px; }
+    .sv-box p { font-size: 13.5px; color: var(--txt2); margin-bottom: 18px; }
+
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; text-align: center; padding-top: 40px; }
+      .hero p.lead { margin-left: auto; margin-right: auto; }
+      .cta-row, .hero-meta { justify-content: center; }
+      .nav-links { display: none; }
+      .stats-strip { grid-template-columns: repeat(2, 1fr); }
+      .feat-grid, .steps-grid { grid-template-columns: 1fr; }
+      .curr-grid { grid-template-columns: repeat(2, 1fr); }
+      .author-card { flex-direction: column; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <div class="glow"></div>
+
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#top">
+        <img src="web-assets/logo.png" alt="Study Master Logo" />
+        <div>
+          <div class="brand-title">Study Master</div>
+          <div class="brand-sub">Class 6 – HSC সিলেবাস ট্র্যাকার</div>
+        </div>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">ফিচারসমূহ</a>
+        <a href="#curriculum">সিলেবাস</a>
+        <a href="#install">ইনস্টল গাইড</a>
+        <a href="#faq">জিজ্ঞাসা</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="icon-btn" id="themeToggle" aria-label="থিম পরিবর্তন">🌙</button>
+        <a class="btn btn-pri" href="downloads/StudyMaster_Native.apk" download>ডাউনলোড</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <!-- HERO -->
+    <section class="hero">
+      <div>
+        <div class="pill">🚀 ভার্সন ২.৪.০ • ১০০% ফ্রি ও নেটিভ অ্যান্ড্রয়েড</div>
+        <h1>পড়াশোনা হোক <span>গোছানো, স্মার্ট</span> ও লক্ষ্যভিত্তিক</h1>
+        <p class="lead">
+          ষষ্ঠ শ্রেণি থেকে একাদশ-দ্বাদশ (HSC) পর্যন্ত বাংলাদেশের সকল শিক্ষার্থীর জন্য তৈরি
+          পূর্ণাঙ্গ NCTB সিলেবাস ট্র্যাকার, ব্যাকগ্রাউন্ড পোমোডোরো টাইমার, কাস্টম ক্লাস রুটিন ও
+          নিরাপদ অফলাইন-অনলাইন সিঙ্ক অ্যাপ।
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-pri" href="downloads/StudyMaster_Native.apk" download>
+            ⬇️ অ্যাপ ডাউনলোড করুন (২.৪ MB)
+          </a>
+          <a class="btn btn-sec" href="#features">সব ফিচার দেখুন</a>
+        </div>
+        <div class="hero-meta">
+          <span>✅ Android 7.0 – 15</span>
+          <span>✅ ১০০% অফলাইন সাপোর্ট</span>
+          <span>✅ কোনো বিজ্ঞাপন নেই</span>
+        </div>
+      </div>
+
+      <!-- INTERACTIVE PHONE PREVIEW -->
+      <div class="showcase-wrap">
+        <div class="phone">
+          <div class="phone-notch"></div>
+          <div class="phone-screen">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;">
+              <span>Study Master</span>
+              <span style="color:var(--brand)">● লাইভ সিঙ্ক</span>
+            </div>
+
+            <!-- Pane 1: Dashboard -->
+            <div class="mock-pane on" data-pane="dash">
+              <div class="m-hero">
+                <div style="display:flex;justify-content:space-between;font-size:10px;opacity:.9;">
+                  <span>HSC বিজ্ঞান ট্র্যাকার</span><span>🏁 ২০২৬-০৬-৩০</span>
+                </div>
+                <div class="m-ring-row">
+                  <svg width="58" height="58" viewBox="0 0 60 60">
+                    <circle cx="30" cy="30" r="24" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="6"/>
+                    <circle cx="30" cy="30" r="24" fill="none" stroke="#b99aff" stroke-width="6" stroke-linecap="round"
+                            stroke-dasharray="151" stroke-dashoffset="42" transform="rotate(-90 30 30)"/>
+                    <text x="30" y="34" text-anchor="middle" fill="#fff" font-size="13" font-weight="700" class="nf">৭২%</text>
+                  </svg>
+                  <div style="flex:1">
+                    <div style="font-size:13px;font-weight:700">সিলেবাস সম্পন্ন</div>
+                    <div style="height:6px;background:rgba(255,255,255,.22);border-radius:99px;margin:5px 0;overflow:hidden">
+                      <div style="width:72%;height:100%;background:linear-gradient(90deg,#5fc5a4,#b99aff)"></div>
+                    </div>
+                    <div style="font-size:10px;opacity:.9">৬০৫ / ৮৪০ স্টেপ • এক্সাম রেডিনেস ৭৫%</div>
+                  </div>
+                </div>
+              </div>
+              <div class="m-grid2">
+                <div class="m-card m-kpi"><small>🔥 স্ট্রিক</small><b style="color:var(--amber)">১৪ দিন</b></div>
+                <div class="m-card m-kpi"><small>✅ শেষ হয়েছে</small><b style="color:var(--brand)">১০১ টি</b></div>
+              </div>
+              <div class="m-card">
+                <div style="font-size:11px;font-weight:700;margin-bottom:4px">বিষয়ভিত্তিক প্রস্তুতি</div>
+                <div class="m-srow"><span style="flex:1">পদার্থবিজ্ঞান ১ম</span><span class="m-mbar"><i style="width:80%"></i></span><b>৮০%</b></div>
+                <div class="m-srow"><span style="flex:1">রসায়ন ১ম পত্র</span><span class="m-mbar"><i style="width:65%"></i></span><b>৬৫%</b></div>
+                <div class="m-srow"><span style="flex:1">উচ্চতর গণিত ১ম</span><span class="m-mbar"><i style="width:52%"></i></span><b>৫২%</b></div>
+                <div class="m-srow"><span style="flex:1">ICT</span><span class="m-mbar"><i style="width:92%"></i></span><b>৯২%</b></div>
+              </div>
+            </div>
+
+            <!-- Pane 2: Syllabus -->
+            <div class="mock-pane" data-pane="syl">
+              <div class="m-card" style="font-size:11px;color:var(--txt3)">🔍 অধ্যায় বা বিষয় খুঁজুন...</div>
+              <div class="m-card">
+                <div style="font-size:11.5px;font-weight:700;color:var(--brand);margin-bottom:6px">⚛️ পদার্থবিজ্ঞান ১ম পত্র • ৮০%</div>
+                <div style="font-size:10.5px;padding:6px;background:var(--surface2);border-radius:8px;margin-bottom:6px">
+                  <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:5px">
+                    <span>অধ্যায় ২ : ভেক্টর</span><span style="color:var(--brand)">৬/৬</span>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9.5px">
+                    <span style="background:var(--brand-soft);color:var(--brand);padding:3px 6px;border-radius:6px">✓ থিওরি/ক্লাস</span>
+                    <span style="background:var(--brand-soft);color:var(--brand);padding:3px 6px;border-radius:6px">✓ সূত্র ও নোট</span>
+                    <span style="background:var(--brand-soft);color:var(--brand);padding:3px 6px;border-radius:6px">✓ CQ প্র্যাকটিস</span>
+                    <span style="background:var(--brand-soft);color:var(--brand);padding:3px 6px;border-radius:6px">✓ MCQ প্র্যাকটিস</span>
+                  </div>
+                </div>
+                <div style="font-size:10.5px;padding:6px;background:var(--surface2);border-radius:8px;display:flex;justify-content:space-between">
+                  <span>অধ্যায় ৩ : গতিবিদ্যা</span><span style="color:var(--amber)">৪/৬</span>
+                </div>
+              </div>
+              <div class="m-card" style="font-size:11px;font-weight:600">🧪 রসায়ন ১ম পত্র <span style="float:right;color:var(--brand)">৬৫%</span></div>
+            </div>
+
+            <!-- Pane 3: Timer -->
+            <div class="mock-pane" data-pane="tmr">
+              <div class="m-card" style="text-align:center;padding:18px 12px">
+                <div style="display:inline-block;padding:3px 10px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-size:10px;font-weight:700;margin-bottom:10px">🎯 ফোকাস মোড</div>
+                <div style="position:relative;width:154px;height:154px;margin:0 auto">
+                  <svg width="154" height="154" viewBox="0 0 160 160">
+                    <circle cx="80" cy="80" r="68" fill="none" stroke="var(--surface2)" stroke-width="8"/>
+                    <circle cx="80" cy="80" r="68" fill="none" stroke="var(--brand)" stroke-width="8" stroke-linecap="round"
+                            stroke-dasharray="427" stroke-dashoffset="90" transform="rotate(-90 80 80)"/>
+                  </svg>
+                  <div style="position:absolute;inset:0;display:grid;place-items:center">
+                    <div>
+                      <div class="nf" style="font-size:30px;font-weight:800">19:42</div>
+                      <div style="font-size:10px;color:var(--txt2)">৭৯% সময় অবশিষ্ট</div>
+                    </div>
+                  </div>
+                </div>
+                <div style="margin-top:12px;padding:8px;border-radius:10px;background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;font-size:12px;font-weight:700">⏸ থামুন</div>
+              </div>
+              <div class="m-card" style="font-size:11px;display:flex;justify-content:space-between">
+                <span>আজকের মোট পড়া:</span><b style="color:var(--brand)">২ ঘণ্টা ১৫ মি.</b>
+              </div>
+            </div>
+
+            <!-- Pane 4: Routine -->
+            <div class="mock-pane" data-pane="rtn">
+              <div class="m-card">
+                <div style="font-size:11.5px;font-weight:700;margin-bottom:8px">📅 আজকের ক্লাস রুটিন</div>
+                <div class="m-srow"><b>৯.০০–৯.৪৫</b><span style="flex:1">পদার্থবিজ্ঞান</span><span style="color:var(--brand)">সৈকত</span></div>
+                <div class="m-srow"><b>৯.৪৫–১০.৩০</b><span style="flex:1">রসায়ন</span><span style="color:var(--brand)">মোশাররফ</span></div>
+                <div style="text-align:center;font-size:10px;color:var(--amber);background:rgba(251,191,36,.12);padding:5px;border-radius:7px;margin:5px 0">☕ টিফিন বিরতি</div>
+                <div class="m-srow"><b>১১.৩৫–১২.২০</b><span style="flex:1">উচ্চতর গণিত</span><span style="color:var(--brand)">মিজান</span></div>
+                <div class="m-srow"><b>১২.২০–১.০৫</b><span style="flex:1">ইংরেজি</span><span style="color:var(--brand)">বিমান</span></div>
+              </div>
+            </div>
+
+            <div class="m-nav">
+              <span class="on">ড্যাশবোর্ড</span><span>সিলেবাস</span><span>টাইমার</span><span>সেটিংস</span>
+            </div>
+          </div>
+        </div>
+        <div class="screen-tabs">
+          <button class="stab on" data-target="dash">ড্যাশবোর্ড</button>
+          <button class="stab" data-target="syl">সিলেবাস</button>
+          <button class="stab" data-target="tmr">টাইমার</button>
+          <button class="stab" data-target="rtn">রুটিন</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STATS -->
+    <div class="stats-strip">
+      <div class="stat-box"><b class="nf">১০১+</b><span>সর্বমোট বিষয়</span></div>
+      <div class="stat-box"><b class="nf">৯৭৬+</b><span>NCTB অধ্যায়</span></div>
+      <div class="stat-box"><b class="nf">২.৪ MB</b><span>অ্যাপের সাইজ</span></div>
+      <div class="stat-box"><b class="nf">১০০%</b><span>নেটিভ ও ফ্রি</span></div>
+    </div>
+
+    <!-- FEATURES -->
+    <section id="features">
+      <div class="sec-head">
+        <h2>কেন Study Master সবার চেয়ে আলাদা?</h2>
+        <p>শিক্ষার্থীদের আসল চাহিদা মাথায় রেখে প্রতিটি ফিচার ১০০% পিওর নেটিভ অ্যান্ড্রয়েডে তৈরি।</p>
+      </div>
+      <div class="feat-grid">
+        <div class="feat">
+          <div class="feat-ic">✅</div>
+          <h3>৬-স্টেপ মাস্টারি ট্র্যাকিং</h3>
+          <p>থিওরি, সূত্র ও নোট, CQ, MCQ, ১ম ও ফাইনাল রিভিশন — প্রতি অধ্যায়ের পূর্ণাঙ্গ প্রস্তুতি ও এক্সাম রেডিনেস %।</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic">⏱️</div>
+          <h3>ব্যাকগ্রাউন্ড ফোকাস টাইমার</h3>
+          <p>অ্যাপ থেকে বের হয়ে গেলেও নোটিফিকেশনে লাইভ কাউন্টডাউন চলবে। প্রতিদিনের পড়ার সময় ও স্ট্রিক অটো সেভ হবে।</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic">☁️</div>
+          <h3>নিরাপদ অফলাইন + ক্লাউড সিঙ্ক</h3>
+          <p>ইন্টারনেট ছাড়াই ব্যবহার করুন। নেট এলে স্মার্ট ইউনিয়ন মার্জের মাধ্যমে কোনো ডেটা না হারিয়ে Firebase-এ সেভ হবে।</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic">📅</div>
+          <h3>ডাইনামিক ক্লাস রুটিন</h3>
+          <p>৭ দিনের নিজের স্কুল/কলেজ বা কোচিং রুটিন সাজিয়ে নিন। চাইলে ডিফল্ট রুটিনও ব্যবহার করতে পারবেন।</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic">🎯</div>
+          <h3>স্মার্ট পরীক্ষার সময় হিসাব</h3>
+          <p>ষষ্ঠ–দশম (১ বছর) ও HSC (২ বছর) চক্র অনুযায়ী পরীক্ষার সাল বাছাই করলেই বাকি দিন ও দৈনিক গতি অটো বের হবে।</p>
+        </div>
+        <div class="feat">
+          <div class="feat-ic">🌗</div>
+          <h3>প্রফেশনাল ডার্ক ও লাইট মোড</h3>
+          <p>রাতের পড়ায় চোখের আরামের জন্য ডার্ক মোড এবং দিনের বেলায় পরিষ্কার হাই-কনট্রাস্ট লাইট মোড।</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CURRICULUM -->
+    <section id="curriculum">
+      <div class="sec-head">
+        <h2>ষষ্ঠ শ্রেণি থেকে HSC — সবার জন্য</h2>
+        <p>নিজের শ্রেণি, বিভাগ ও সাবজেক্ট বাছাই করলেই পুরো অ্যাপ আপনার জন্য কাস্টমাইজ হয়ে যাবে।</p>
+      </div>
+      <div class="curr-grid">
+        <div class="curr-card"><span class="curr-badge">Class 6</span><h4>ষষ্ঠ শ্রেণি</h4><p>১৪টি বিষয় • ১১৪ অধ্যায়</p></div>
+        <div class="curr-card"><span class="curr-badge">Class 7</span><h4>সপ্তম শ্রেণি</h4><p>১৪টি বিষয় • ১১৬ অধ্যায়</p></div>
+        <div class="curr-card"><span class="curr-badge">Class 8</span><h4>অষ্টম শ্রেণি</h4><p>১৪টি বিষয় • ১৩১ অধ্যায়</p></div>
+        <div class="curr-card"><span class="curr-badge">SSC</span><h4>নবম-দশম</h4><p>বিজ্ঞান, মানবিক, ব্যবসায় • ২৮২ অধ্যায়</p></div>
+        <div class="curr-card"><span class="curr-badge">HSC</span><h4>একাদশ-দ্বাদশ</h4><p>বিজ্ঞান, মানবিক, ব্যবসায় • ৩৩৩ অধ্যায়</p></div>
+      </div>
+    </section>
+
+    <!-- INSTALL -->
+    <section id="install">
+      <div class="sec-head">
+        <h2>মাত্র ৩ ধাপে ইনস্টল করুন</h2>
+        <p>কোনো জটিলতা নেই — সরাসরি APK ডাউনলোড করে ব্যবহার শুরু করুন।</p>
+      </div>
+      <div class="steps-grid">
+        <div class="step-card">
+          <div class="step-num">১</div>
+          <h3>APK ডাউনলোড করুন</h3>
+          <p>উপরের বা নিচের <strong>ডাউনলোড</strong> বাটনে ক্লিক করে <code>StudyMaster_Native.apk</code> ফাইলটি ফোনে সেভ করুন।</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">২</div>
+          <h3>ইনস্টল অনুমতি দিন</h3>
+          <p>ডাউনলোড করা ফাইলে ট্যাপ করুন এবং প্রয়োজন হলে “Allow from this source” চালু করে <strong>Install</strong> চাপুন।</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">৩</div>
+          <h3>প্রোফাইল সাজিয়ে শুরু</h3>
+          <p>লগইন বা গেস্ট মোডে ঢুকে নিজের শ্রেণি, বিভাগ ও সাবজেক্ট বাছাই করলেই আপনার ব্যক্তিগত সিলেবাস তৈরি!</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUTHOR -->
+    <section id="author">
+      <div class="author-card">
+        <img src="web-assets/author.jpg" alt="শাহিন শাজী (Sahin Shazi)" />
+        <div>
+          <h3>শাহিন শাজী (Sahin Shazi)</h3>
+          <div class="author-role">Creator &amp; Android Developer • Study Master</div>
+          <p>
+            “বাংলাদেশের প্রতিটি শিক্ষার্থীর পড়াশোনাকে আরও গোছানো, সহজ ও আনন্দময় করার লক্ষ্য নিয়েই
+            Study Master তৈরি করা হয়েছে। নিয়মিত পড়ুন, নিজের লক্ষ্য জয় করুন!”
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq">
+      <div class="sec-head">
+        <h2>সাধারণ জিজ্ঞাসা (FAQ)</h2>
+      </div>
+      <div class="faq-list">
+        <details class="faq" open>
+          <summary>অ্যাপটি ব্যবহার করতে কি ইন্টারনেট লাগবে?</summary>
+          <p>না! পুরো NCTB সিলেবাস অ্যাপের ভেতরেই দেওয়া আছে, তাই ১০০% অফলাইনে কাজ করবে। ইন্টারনেট থাকলে আপনার সব প্রগ্রেস নিরাপদে ক্লাউডে সিঙ্ক থাকবে।</p>
+        </details>
+        <details class="faq">
+          <summary>অ্যাপটি কি সম্পূর্ণ বিনামূল্যে?</summary>
+          <p>হ্যাঁ, Study Master শিক্ষার্থীদের জন্য ১০০% বিনামূল্যে এবং সম্পূর্ণ বিজ্ঞাপনমুক্ত।</p>
+        </details>
+        <details class="faq">
+          <summary>আমি কি নিজের কলেজের/স্কুলের রুটিন বসাতে পারব?</summary>
+          <p>অবশ্যই! প্রোফাইল সেটআপের পরই অথবা ড্যাশবোর্ডের পেন্সিল আইকন থেকে সপ্তাহের ৭ দিনের ক্লাস ও বিরতি সাজিয়ে নিতে পারবেন।</p>
+        </details>
+        <details class="faq">
+          <summary>ফোন পরিবর্তন করলে কি আমার আগের প্রগ্রেস ফিরে পাব?</summary>
+          <p>হ্যাঁ! ইমেইল অ্যাকাউন্ট দিয়ে লগইন করলে নতুন ফোনে লগইন করার সাথে সাথেই আপনার সব প্রগ্রেস, স্টাডি লগ ও রুটিন ক্লাউড থেকে ফিরে আসবে।</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- FINAL CTA -->
+    <section>
+      <div class="final-cta">
+        <h2>আজ থেকেই শুরু করুন স্মার্ট পড়াশোনা</h2>
+        <p>মাত্র ২.৪ MB সাইজের দ্রুতগতির নেটিভ অ্যান্ড্রয়েড অ্যাপ — এখনই ডাউনলোড করে নিজের লক্ষ্য সেট করুন।</p>
+        <a class="btn btn-sec" style="color:#0d6951;background:#fff;border:none;padding:13px 28px;font-size:16px" href="downloads/StudyMaster_Native.apk" download>
+          ⬇️ StudyMaster_Native.apk ডাউনলোড
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <span>© ২০২৬ Study Master — নির্মিত: শাহিন শাজী (Sahin Shazi)</span>
+      <span class="ver-tag" id="verTag">v2.4.0</span>
+    </div>
+  </footer>
+
+  <!-- Private Vault Modal (completely hidden unless triggered) -->
+  <div class="sv-overlay" id="svOverlay" aria-hidden="true">
+    <div class="sv-box">
+      <h3>🔒 Private Console Build</h3>
+      <p>Direct package access for authorized owner only.</p>
+      <a class="btn btn-pri" style="width:100%;margin-bottom:10px" href="downloads/StudyMaster_Admin.apk" download>
+        ⬇️ Download Console APK
+      </a>
+      <button class="btn btn-sec" style="width:100%" id="svClose">Close</button>
+    </div>
+  </div>
+
+  <script>
+    // Theme toggle
+    const themeBtn = document.getElementById('themeToggle');
+    const saved = localStorage.getItem('sm_lp_theme') || 'dark';
+    document.documentElement.dataset.theme = saved;
+    themeBtn.textContent = saved === 'dark' ? '🌙' : '☀️';
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem('sm_lp_theme', next);
+      themeBtn.textContent = next === 'dark' ? '🌙' : '☀️';
+    });
+
+    // Interactive Phone Preview Tabs
+    document.querySelectorAll('.stab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.target;
+        document.querySelectorAll('.stab').forEach(b => b.classList.toggle('on', b === btn));
+        document.querySelectorAll('.mock-pane').forEach(p => p.classList.toggle('on', p.dataset.pane === target));
+      });
+    });
+
+    // Silent access trigger (5 taps on version tag, Ctrl+Shift+A, or #sm-vault)
+    const sv = document.getElementById('svOverlay');
+    const openSv = () => sv.classList.add('open');
+    document.getElementById('svClose').addEventListener('click', () => sv.classList.remove('open'));
+    sv.addEventListener('click', e => { if (e.target === sv) sv.classList.remove('open'); });
+
+    let taps = 0, tapTimer;
+    document.getElementById('verTag').addEventListener('click', () => {
+      taps++;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { taps = 0; }, 1600);
+      if (taps >= 5) { taps = 0; openSv(); }
+    });
+    document.addEventListener('keydown', e => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault(); openSv();
+      }
+    });
+    if (window.location.hash === '#sm-vault') openSv();
+  </script>
+</body>
+</html>
