@@ -1,27 +1,11 @@
-# === Secrets & Credentials (NEVER COMMIT!) ===
-secrets.env
-**/Secrets.java
-!**/Secrets.java.example
-private-keys/
-*.jks
-*.keystore
-*.p12
-*.pem
-google-services.json
-local.properties
-
-# === Build Artifacts & Admin APK (keep private!) ===
 build/
 **/build/
 *.class
 *.dex
 *.ap_
 *.idsig
-downloads/StudyMaster_Admin.apk
-
-# === OS / Editor Files ===
 .DS_Store
-Thumbs.db
-.hopweb/
-*.swp
-*.tmp
+
+_UI_REFERENCE/
+
+_UI_REFERENCE_ADMIN/

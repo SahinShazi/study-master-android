@@ -332,6 +332,52 @@ public class FirebaseClient {
         });
     }
 
+    /** Generic RTDB GET for a path like "study_room" or "friend_codes/ABC123". */
+    public void fetchJson(String path, Callback<JSONObject> cb) {
+        executor.execute(() -> {
+            try {
+                String token = ensureFreshTokenSync();
+                String url = RTDB_URL + "/" + path + ".json?auth=" + enc(token);
+                String raw = httpRaw("GET", url, null);
+                if (raw == null || raw.trim().isEmpty() || "null".equals(raw.trim())) {
+                    postSuccess(cb, null);
+                } else {
+                    postSuccess(cb, new JSONObject(raw));
+                }
+            } catch (Exception e) {
+                postError(cb, e.getMessage());
+            }
+        });
+    }
+
+    /** Generic RTDB PUT of a JSON body at path. */
+    public void putJson(String path, JSONObject body, Callback<Boolean> cb) {
+        executor.execute(() -> {
+            try {
+                String token = ensureFreshTokenSync();
+                String url = RTDB_URL + "/" + path + ".json?auth=" + enc(token);
+                httpRaw("PUT", url, body.toString());
+                postSuccess(cb, true);
+            } catch (Exception e) {
+                postError(cb, e.getMessage());
+            }
+        });
+    }
+
+    /** Generic RTDB DELETE at path. */
+    public void deleteJson(String path, Callback<Boolean> cb) {
+        executor.execute(() -> {
+            try {
+                String token = ensureFreshTokenSync();
+                String url = RTDB_URL + "/" + path + ".json?auth=" + enc(token);
+                httpRaw("DELETE", url, null);
+                postSuccess(cb, true);
+            } catch (Exception e) {
+                postError(cb, e.getMessage());
+            }
+        });
+    }
+
     private String ensureFreshTokenSync() throws Exception {
         String idToken = storage.getAuthIdToken();
         long exp = storage.getAuthExpiresAt();

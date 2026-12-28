@@ -3,7 +3,6 @@ package com.studymaster.hsc.ui;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.View;
@@ -19,28 +18,42 @@ public class ProgressRingView extends View {
     private float progress = 0f; // 0..100
     private String label = "০%";
     private ValueAnimator anim;
+    private final Context ctx;
 
     public ProgressRingView(Context ctx) {
         super(ctx);
-        float stroke = UiHelper.dp(ctx, 8);
+        this.ctx = ctx;
+        float stroke = UiHelper.dp(ctx, 10);
         trackPaint.setStyle(Paint.Style.STROKE);
         trackPaint.setStrokeWidth(stroke);
-        trackPaint.setColor(Color.argb(46, 255, 255, 255));
+        trackPaint.setColor(android.graphics.Color.parseColor("#E7E9F2"));
 
         fillPaint.setStyle(Paint.Style.STROKE);
         fillPaint.setStrokeWidth(stroke);
         fillPaint.setStrokeCap(Paint.Cap.ROUND);
-        fillPaint.setColor(Color.parseColor("#b99aff"));
+        fillPaint.setColor(android.graphics.Color.parseColor("#159947"));
 
-        textPaint.setColor(Color.WHITE);
+        textPaint.setColor(android.graphics.Color.parseColor("#14213D"));
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(UiHelper.dp(ctx, 19));
+        textPaint.setTextSize(UiHelper.dp(ctx, 21));
         textPaint.setTypeface(Fonts.numBold(ctx));
     }
 
+    public void applyTheme(ThemeManager tm) {
+        trackPaint.setColor(tm.progressTrack);
+        fillPaint.setColor(tm.green);
+        textPaint.setColor(tm.txt);
+        invalidate();
+    }
+
     public void setPercent(int pct, boolean animate) {
+        setGoal(pct, SyllabusData.bn(Math.max(0, Math.min(100, pct))) + "%", animate);
+    }
+
+    /** Ring value 0..100 with a free center label (e.g. today's minutes). */
+    public void setGoal(int pct, String centerLabel, boolean animate) {
         int clamped = Math.max(0, Math.min(100, pct));
-        label = SyllabusData.bn(clamped) + "%";
+        label = centerLabel;
         if (anim != null) anim.cancel();
         if (animate) {
             anim = ValueAnimator.ofFloat(progress, clamped);

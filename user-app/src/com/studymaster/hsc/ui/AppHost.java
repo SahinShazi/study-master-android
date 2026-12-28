@@ -27,6 +27,9 @@ public interface AppHost {
     void toast(String msg, String kind);
     void celebrate();
     void goTab(int idx);
+    void openScreen(String key);
+    void toggleTheme();
+    void startStudyWith(String chapterId, int minutes);
     void jumpToChapter(String chapterId);
     void openRoutine();
     void openAuthModal();

@@ -8,7 +8,9 @@ import android.view.View;
 import android.view.Window;
 
 /**
- * Polished Native Material-inspired Design Tokens for BOTH Dark Mode & crisp Light Mode.
+ * Design tokens matched to the Study Master mockups
+ * (white + dark): indigo hero, amber CTA, green progress,
+ * navy text on lavender-white / deep-navy backgrounds.
  */
 public class ThemeManager {
     public boolean isDark = true;
@@ -19,6 +21,10 @@ public class ThemeManager {
     public int logoBg, logoBorder;
     public int heat0, heat1, heat2, heat3;
     public int heroStart, heroMid, heroEnd;
+    public int green, navActive, btnAmber1, btnAmber2, onAmber;
+    public int chipOnBg, chipOnTxt;
+    public int tileAmberBg, tileAmberIcon, tileIndigoBg, tileIndigoIcon;
+    public int tileGreenBg, tileGreenIcon, progressTrack;
 
     public ThemeManager(String theme) {
         apply(theme);
@@ -26,67 +32,87 @@ public class ThemeManager {
 
     public void apply(String theme) {
         isDark = !"light".equals(theme);
+        heroStart = Color.parseColor("#5E4FDD");
+        heroMid   = Color.parseColor("#4C44C9");
+        heroEnd   = Color.parseColor("#3D39AC");
+        btnAmber1 = Color.parseColor("#FFD968");
+        btnAmber2 = Color.parseColor("#F5B93F");
+        onAmber   = Color.parseColor("#14213D");
         if (isDark) {
-            // Refined Deep Forest-Slate Dark Palette
-            bg         = Color.parseColor("#0D1211");
-            bg2        = Color.parseColor("#121817");
-            surface    = Color.parseColor("#19211F");
-            surface2   = Color.parseColor("#212C29");
-            line       = Color.parseColor("#2D3A36");
-            txt        = Color.parseColor("#F1F5F3");
-            txt2       = Color.parseColor("#A8B6B0");
-            txt3       = Color.parseColor("#778780");
-            brand      = Color.parseColor("#34D399");
-            brand2     = Color.parseColor("#2DD4BF");
-            brandSoft  = Color.parseColor("#2234D399");
-            accent     = Color.parseColor("#38BDF8");
+            bg         = Color.parseColor("#191C42");
+            bg2        = Color.parseColor("#141736");
+            surface    = Color.parseColor("#21264C");
+            surface2   = Color.parseColor("#262C55");
+            line       = Color.parseColor("#2F3560");
+            txt        = Color.parseColor("#F4F5FF");
+            txt2       = Color.parseColor("#A9B0D3");
+            txt3       = Color.parseColor("#7E87AD");
+            brand      = Color.parseColor("#A78BFA");
+            brand2     = Color.parseColor("#818CF8");
+            brandSoft  = Color.parseColor("#1E2A2F5E");
+            accent     = Color.parseColor("#60A5FA");
             amber      = Color.parseColor("#FBBF24");
             rose       = Color.parseColor("#FB7185");
             violet     = Color.parseColor("#A78BFA");
-            blue       = Color.parseColor("#60A5FA");
+            blue       = Color.parseColor("#818CF8");
             logoBg     = Color.parseColor("#FFFFFF");
-            logoBorder = Color.parseColor("#33443F");
-            heat0      = Color.parseColor("#212C29");
-            heat1      = Color.parseColor("#1B5240");
-            heat2      = Color.parseColor("#248567");
-            heat3      = Color.parseColor("#34D399");
-            heroStart  = Color.parseColor("#0D6951");
-            heroMid    = Color.parseColor("#166E78");
-            heroEnd    = Color.parseColor("#1A3530");
+            logoBorder = Color.parseColor("#2F3560");
+            heat0      = Color.parseColor("#262C55");
+            heat1      = Color.parseColor("#175C38");
+            heat2      = Color.parseColor("#1E7A46");
+            heat3      = Color.parseColor("#22B45E");
+            green      = Color.parseColor("#2BD47E");
+            navActive  = Color.parseColor("#FBBF24");
+            chipOnBg   = Color.parseColor("#F4F5FF");
+            chipOnTxt  = Color.parseColor("#14213D");
+            tileAmberBg   = Color.parseColor("#2E2C55");
+            tileAmberIcon = Color.parseColor("#FBBF24");
+            tileIndigoBg   = Color.parseColor("#2A2F5E");
+            tileIndigoIcon = Color.parseColor("#A5B4FC");
+            tileGreenBg   = Color.parseColor("#173A30");
+            tileGreenIcon = Color.parseColor("#34D399");
+            progressTrack = Color.parseColor("#2A3060");
         } else {
-            // Crisp, High-Contrast Professional Light Palette (Elevated White Cards on Cool Mist)
-            bg         = Color.parseColor("#EBF1EF");
-            bg2        = Color.parseColor("#F4F7F6");
+            bg         = Color.parseColor("#F5F6FB");
+            bg2        = Color.parseColor("#F5F6FB");
             surface    = Color.parseColor("#FFFFFF");
-            surface2   = Color.parseColor("#EEF3F1");
-            line       = Color.parseColor("#DCE4E1");
-            txt        = Color.parseColor("#0F172A");
-            txt2       = Color.parseColor("#475569");
-            txt3       = Color.parseColor("#7C8B99");
-            brand      = Color.parseColor("#0D7A5F");
-            brand2     = Color.parseColor("#0F8A8C");
-            brandSoft  = Color.parseColor("#160D7A5F");
-            accent     = Color.parseColor("#0284C7");
+            surface2   = Color.parseColor("#EDEFF6");
+            line       = Color.parseColor("#E4E7F1");
+            txt        = Color.parseColor("#14213D");
+            txt2       = Color.parseColor("#5D6B8C");
+            txt3       = Color.parseColor("#8B94AB");
+            brand      = Color.parseColor("#2B3FE0");
+            brand2     = Color.parseColor("#4F46E5");
+            brandSoft  = Color.parseColor("#E3E7FF");
+            accent     = Color.parseColor("#2563EB");
             amber      = Color.parseColor("#B45309");
             rose       = Color.parseColor("#E11D48");
             violet     = Color.parseColor("#6D28D9");
-            blue       = Color.parseColor("#2563EB");
+            blue       = Color.parseColor("#2B3FE0");
             logoBg     = Color.parseColor("#FFFFFF");
-            logoBorder = Color.parseColor("#D1DDD8");
-            heat0      = Color.parseColor("#E3EAE7");
-            heat1      = Color.parseColor("#99DFC7");
-            heat2      = Color.parseColor("#34A882");
-            heat3      = Color.parseColor("#0D7A5F");
-            heroStart  = Color.parseColor("#0B6E56");
-            heroMid    = Color.parseColor("#107E87");
-            heroEnd    = Color.parseColor("#134E4A");
+            logoBorder = Color.parseColor("#E4E7F1");
+            heat0      = Color.parseColor("#E9EBF3");
+            heat1      = Color.parseColor("#A8DDB9");
+            heat2      = Color.parseColor("#3FA66A");
+            heat3      = Color.parseColor("#159947");
+            green      = Color.parseColor("#159947");
+            navActive  = Color.parseColor("#2B3FE0");
+            chipOnBg   = Color.parseColor("#14213D");
+            chipOnTxt  = Color.parseColor("#FFFFFF");
+            tileAmberBg   = Color.parseColor("#FEF0C7");
+            tileAmberIcon = Color.parseColor("#8F6108");
+            tileIndigoBg   = Color.parseColor("#E6E9FF");
+            tileIndigoIcon = Color.parseColor("#3543D8");
+            tileGreenBg   = Color.parseColor("#DCF3E3");
+            tileGreenIcon = Color.parseColor("#15803D");
+            progressTrack = Color.parseColor("#E7E9F2");
         }
     }
 
     public void applySystemBars(Activity activity) {
         Window w = activity.getWindow();
         if (w == null) return;
-        w.setStatusBarColor(isDark ? bg2 : surface);
+        w.setStatusBarColor(isDark ? bg2 : bg);
         w.setNavigationBarColor(surface);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             View decor = w.getDecorView();
@@ -101,6 +127,23 @@ public class ThemeManager {
         }
     }
 
+    public GradientDrawable bgDrawable() {
+        return new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            isDark ? new int[] { Color.parseColor("#21254F"), Color.parseColor("#10122B") }
+                   : new int[] { Color.parseColor("#F6F7FC"), Color.parseColor("#EEF0F7") }
+        );
+    }
+
+    public GradientDrawable amberBtnBg(float radiusPx) {
+        GradientDrawable d = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { btnAmber1, btnAmber2 }
+        );
+        d.setCornerRadius(radiusPx);
+        return d;
+    }
+
     public GradientDrawable round(int fill, float radiusPx) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
@@ -112,6 +155,14 @@ public class ThemeManager {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
         d.setStroke(strokePx, strokeColor);
+        d.setCornerRadius(radiusPx);
+        return d;
+    }
+
+    public GradientDrawable dashedBorder(int fill, int strokeColor, int strokePx, float radiusPx) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setStroke(strokePx, strokeColor, strokePx * 2.2f, strokePx * 1.8f);
         d.setCornerRadius(radiusPx);
         return d;
     }

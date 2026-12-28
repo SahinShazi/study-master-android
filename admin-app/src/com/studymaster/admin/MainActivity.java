@@ -32,6 +32,7 @@ import com.studymaster.admin.ui.AdminRoutineEditor;
 import com.studymaster.admin.ui.Fonts;
 import com.studymaster.admin.ui.Icons;
 import com.studymaster.admin.ui.ThemeManager;
+import com.studymaster.admin.ui.UiKit;
 import com.studymaster.admin.ui.UiHelper;
 
 import org.json.JSONArray;
@@ -61,6 +62,27 @@ public class MainActivity extends Activity {
     private String userQuery = "";
     private String currClassFilter = "all";
     private String currQuery = "";
+    private int userMode = 0;
+    private AdminModels.UserRecord detailUser = null;
+    private int contentMode = 0;
+    private int controlMode = 0;
+    private String currGroup = "science";
+    private int routineDay = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) - 1;
+    private long lastBackMs = 0;
+    private boolean annOn, maintOn, forceOn, featRtOn, featTmOn, featClOn, supOn = true, rePushOn = false;
+    private String annTypeS = "info";
+    private EditText annTitleIn, annMsgIn, annUrlIn, mnTitleIn, mnMsgIn, upCodeIn, upNameIn, upMsgIn, upUrlIn, brandNameIn, brandAuthIn, brandTagIn, supKickIn, supHTitleIn, supHSubIn, supNoteTIn, supNoteIn;
+    private TextView annPrevTitle, annPrevMsg;
+    private final List<EditText[]> supLinkFields = new ArrayList<>();
+    private final boolean[] featRtHolder = {false}, featTmHolder = {false}, featClHolder = {false};
+    private final List<AdminModels.RoomPresence> roomPeers = new ArrayList<>();
+    private TextView roomSubTv;
+    private LinearLayout roomListBox;
+    private EditText roomSearchIn;
+    private String roomCodeUid = "";
+    private int roomSearchToken = 0;
+    private final Handler roomHandler = new Handler(Looper.getMainLooper());
+    private Runnable roomPoll;
 
     private FrameLayout rootFrame;
     private LinearLayout shell;
@@ -102,7 +124,7 @@ public class MainActivity extends Activity {
     private void showLoginScreen() {
         tm.applySystemBars(this);
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(tm.bg2);
+        frame.setBackground(tm.bgDrawable());
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
@@ -144,9 +166,9 @@ public class MainActivity extends Activity {
         card.addView(status, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         card.addView(UiHelper.spacer(this, 6));
 
-        TextView loginBtn = UiHelper.text(this, "অ্যাডমিন লগইন", 14, Color.WHITE, Fonts.bold(this));
+        TextView loginBtn = UiHelper.text(this, "অ্যাডমিন লগইন", 14, tm.onAmber, Fonts.bold(this));
         loginBtn.setGravity(Gravity.CENTER);
-        loginBtn.setBackground(tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(this, 12)));
+        loginBtn.setBackground(tm.amberBtnBg(UiHelper.dp(this, 14)));
         loginBtn.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 13), UiHelper.dp(this, 16), UiHelper.dp(this, 13));
         loginBtn.setOnClickListener(v -> {
             String em = emailIn.getText().toString().trim();
@@ -192,15 +214,17 @@ public class MainActivity extends Activity {
     // =========================================================================
     private void initMainUI() {
         rootFrame = new FrameLayout(this);
-        rootFrame.setBackgroundColor(tm.bg2);
+        rootFrame.setBackground(tm.bgDrawable());
 
         shell = UiHelper.vBox(this);
         rootFrame.addView(shell, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         header = UiHelper.hBox(this);
+        header.setVisibility(View.GONE);
         shell.addView(header);
         View hd = UiHelper.divider(this, tm.line); hd.setTag("hd");
+        hd.setVisibility(View.GONE);
         shell.addView(hd);
 
         contentHost = UiHelper.vBox(this);
@@ -262,7 +286,7 @@ public class MainActivity extends Activity {
         header.addView(refBtn, UiHelper.lp(UiHelper.dp(this, 36), UiHelper.dp(this, 36)));
         header.addView(UiHelper.hSpacer(this, 7));
 
-        TextView thBtn = Icons.view(this, tm.isDark ? "moon" : "sun", 14, tm.txt);
+        TextView thBtn = Icons.view(this, tm.isDark ? "sun" : "moon", 14, tm.txt);
         thBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
         thBtn.setOnClickListener(v -> {
             String next = tm.isDark ? "light" : "dark";
@@ -280,28 +304,35 @@ public class MainActivity extends Activity {
         navBar.removeAllViews();
         navBar.setBackgroundColor(tm.surface);
         navBar.setElevation(tm.isDark ? 0 : UiHelper.dp(this, 6));
-        navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 6));
+        navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 8), UiHelper.dp(this, 6), UiHelper.dp(this, 8));
         String[][] defs = {
-            { "chart-pie", "ড্যাশবোর্ড" },
-            { "user-tie",  "ইউজার" },
-            { "sliders",   "কন্ট্রোল" },
-            { "layer-group", "সিলেবাস ও অ্যাডমিন" }
+            { "grid", "ড্যাশবোর্ড" },
+            { "users", "ইউজার" },
+            { "book-open", "কন্টেন্ট" },
+            { "sliders", "কন্ট্রোল" }
         };
         for (int i = 0; i < defs.length; i++) {
             final int idx = i;
             boolean on = i == currentTab;
             LinearLayout item = UiHelper.vBox(this);
             item.setGravity(Gravity.CENTER);
-            if (on) item.setBackground(tm.round(tm.brandSoft, UiHelper.dp(this, 12)));
-            TextView ic = Icons.view(this, defs[i][0], 15.5f, on ? tm.brand : tm.txt3);
+            TextView ic = Icons.view(this, defs[i][0], 19f, on ? tm.navActive : tm.txt3);
             ic.setGravity(Gravity.CENTER);
             item.addView(ic, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             item.addView(UiHelper.spacer(this, 3));
-            TextView lb = UiHelper.text(this, defs[i][1], 10f, on ? tm.brand : tm.txt3, on ? Fonts.bold(this) : Fonts.med(this));
+            TextView lb = UiHelper.text(this, defs[i][1], 11f, on ? tm.navActive : tm.txt3, on ? Fonts.bold(this) : Fonts.med(this));
             lb.setGravity(Gravity.CENTER);
             lb.setSingleLine(true);
             item.addView(lb, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            item.setOnClickListener(v -> { currentTab = idx; UiHelper.buzz(this, 6); paintChrome(); renderCurrentTab(); });
+            item.setOnClickListener(v -> {
+                captureAllControlFields();
+                stopRoomPoll();
+                if (idx == currentTab) { userMode = 0; contentMode = 0; controlMode = 0; }
+                currentTab = idx;
+                UiHelper.buzz(this, 6);
+                paintChrome();
+                renderCurrentTab();
+            });
             LinearLayout.LayoutParams ilp = UiHelper.lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
             ilp.leftMargin = UiHelper.dp(this, 2); ilp.rightMargin = UiHelper.dp(this, 2);
             navBar.addView(item, ilp);
@@ -319,14 +350,14 @@ public class MainActivity extends Activity {
         api.fetchAppConfig(new AdminFirebaseApi.Callback<AdminModels.AppConfig>() {
             @Override public void onSuccess(AdminModels.AppConfig cfg) {
                 appConfig = cfg;
-                if (currentTab == 2 || currentTab == 3) renderCurrentTab();
+                if (currentTab == 0 || currentTab == 2 || currentTab == 3) renderCurrentTab();
             }
             @Override public void onError(String m) { toast(m); }
         });
         api.fetchAdmins(new AdminFirebaseApi.Callback<List<AdminModels.AdminAccount>>() {
             @Override public void onSuccess(List<AdminModels.AdminAccount> list) {
                 admins = list;
-                if (currentTab == 3) renderCurrentTab();
+                if (currentTab == 3 && controlMode == 8) renderCurrentTab();
             }
             @Override public void onError(String m) {}
         });
@@ -334,7 +365,7 @@ public class MainActivity extends Activity {
             @Override public void onSuccess(JSONObject obj) {
                 if (obj != null && obj.has("subjects")) {
                     curriculumJson = obj;
-                    if (currentTab == 3) renderCurrentTab();
+                    if (currentTab == 2) renderCurrentTab();
                 }
             }
             @Override public void onError(String m) {}
@@ -345,17 +376,38 @@ public class MainActivity extends Activity {
         contentHost.removeAllViews();
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
+        sv.setVerticalFadingEdgeEnabled(false);
+        sv.setClipChildren(true);
+        sv.setClipToPadding(true);
         LinearLayout body = UiHelper.vBox(this);
-        int p = UiHelper.dp(this, 14);
-        body.setPadding(p, UiHelper.dp(this, 12), p, UiHelper.dp(this, 96));
+        body.setClipChildren(false);
+        int p = UiHelper.dp(this, 16);
+        body.setPadding(p, UiHelper.dp(this, 14), p, UiHelper.dp(this, 96));
 
         if (currentTab == 0) renderDashboard(body);
-        else if (currentTab == 1) renderUsers(body);
-        else if (currentTab == 2) renderControls(body);
-        else renderCurriculumAndAdmins(body);
+        else if (currentTab == 1) {
+            if (userMode == 1 && detailUser != null) renderUserDetailPage(body, detailUser);
+            else renderUsers(body);
+        } else if (currentTab == 2) {
+            if (contentMode == 1) renderRoutinePage(body);
+            else renderSyllabusPage(body);
+        } else {
+            switch (controlMode) {
+                case 1: renderNoticePage(body); break;
+                case 2: renderMaintenancePage(body); break;
+                case 3: renderUpdatePage(body); break;
+                case 4: renderBrandingPage(body); break;
+                case 5: renderFeaturesPage(body); break;
+                case 6: renderSupportPage(body); break;
+                case 7: renderRoomPage(body); break;
+                case 8: renderAdminsPage(body); break;
+                default: renderControlMenu(body); break;
+            }
+        }
 
         sv.addView(body);
         contentHost.addView(sv, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        UiKit.applyEnterAnimations(body);
     }
 
     // =========================================================================
@@ -364,10 +416,6 @@ public class MainActivity extends Activity {
     private void renderDashboard(LinearLayout body) {
         int total = users.size(), activeToday = 0, banned = 0, customRt = 0;
         long totalSec = 0;
-        int totalChDone = 0;
-        Map<String, Integer> clsCount = new LinkedHashMap<>();
-        clsCount.put("c6", 0); clsCount.put("c7", 0); clsCount.put("c8", 0);
-        clsCount.put("ssc", 0); clsCount.put("hsc", 0);
         int gSci = 0, gHum = 0, gBus = 0;
 
         for (AdminModels.UserRecord u : users) {
@@ -375,121 +423,188 @@ public class MainActivity extends Activity {
             if (u.banned) banned++;
             if (u.hasCustomRoutine) customRt++;
             totalSec += u.totalStudySeconds;
-            totalChDone += u.completedChapters;
-            clsCount.put(u.classLevel, clsCount.getOrDefault(u.classLevel, 0) + 1);
             if ("humanities".equals(u.group)) gHum++;
             else if ("business".equals(u.group)) gBus++;
             else gSci++;
         }
 
-        // Hero Banner
-        LinearLayout hero = UiHelper.vBox(this);
-        hero.setBackground(tm.heroBg(UiHelper.dp(this, 18)));
-        hero.setPadding(UiHelper.dp(this, 18), UiHelper.dp(this, 16), UiHelper.dp(this, 18), UiHelper.dp(this, 16));
-        hero.addView(UiHelper.text(this, "Study Master লাইভ কন্ট্রোল", 12, Color.argb(220, 255, 255, 255), Fonts.semi(this)));
-        hero.addView(UiHelper.spacer(this, 4));
-        hero.addView(UiHelper.text(this, AdminModels.bn(total) + " জন নিবন্ধিত শিক্ষার্থী", 22, Color.WHITE, Fonts.bold(this)));
-        hero.addView(UiHelper.text(this,
-            "আজ অ্যাক্টিভ: " + AdminModels.bn(activeToday) + " • কাস্টম রুটিন: " + AdminModels.bn(customRt) + " • স্থগিত: " + AdminModels.bn(banned),
-            11.8f, Color.argb(230, 255, 255, 255), Fonts.med(this)));
-        body.addView(hero);
-        body.addView(UiHelper.spacer(this, 12));
+        // Title row + refresh/theme actions
+        LinearLayout head = UiHelper.hBox(this);
+        LinearLayout hCol = UiHelper.vBox(this);
+        hCol.addView(UiHelper.text(this, "অ্যাডমিন প্যানেল", 26, tm.txt, Fonts.bold(this)));
+        hCol.addView(UiHelper.spacer(this, 3));
+        hCol.addView(UiHelper.text(this, "সর্বশেষ হালনাগাদকৃত তথ্য", 13, tm.txt2, Fonts.reg(this)));
+        head.addView(hCol, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView refBtn = Icons.view(this, "arrows-rotate", 14, tm.tileIndigoIcon);
+        refBtn.setBackground(tm.round(tm.tileIndigoBg, UiHelper.dp(this, 12)));
+        refBtn.setOnClickListener(v -> { UiHelper.buzz(this, 8); refreshCloudData(); toast("রিফ্রেশ হচ্ছে..."); });
+        head.addView(refBtn, UiHelper.lp(UiHelper.dp(this, 40), UiHelper.dp(this, 40)));
+        head.addView(UiHelper.hSpacer(this, 8));
+        TextView thBtn = Icons.view(this, tm.isDark ? "sun" : "moon", 15, tm.txt);
+        thBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 12)));
+        thBtn.setOnClickListener(v -> {
+            String next = tm.isDark ? "light" : "dark";
+            api.setTheme(next);
+            tm.apply(next);
+            UiHelper.buzz(this, 8);
+            paintChrome();
+            renderCurrentTab();
+        });
+        head.addView(thBtn, UiHelper.lp(UiHelper.dp(this, 40), UiHelper.dp(this, 40)));
+        body.addView(head);
+        body.addView(UiHelper.spacer(this, 14));
 
-        // 2x2 KPIs
+        // 2x2 KPI stat cards (mockup)
         LinearLayout r1 = UiHelper.hBox(this);
-        r1.addView(kpi("clock", "মোট পড়ার সময়", AdminModels.bn(String.format(Locale.US, "%.1f", totalSec / 3600.0)) + " ঘণ্টা", tm.brand), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        r1.addView(UiHelper.hSpacer(this, 9));
-        r1.addView(kpi("circle-check", "সম্পন্ন অধ্যায়", AdminModels.bn(totalChDone) + " টি", tm.blue), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r1.addView(statCard(AdminModels.bn(total), "রেজিস্ট্রাড"), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r1.addView(UiHelper.hSpacer(this, 12));
+        r1.addView(statCard(AdminModels.bn(activeToday), "আজ সক্রিয়"), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         body.addView(r1);
-        body.addView(UiHelper.spacer(this, 9));
-
+        body.addView(UiHelper.spacer(this, 12));
         LinearLayout r2 = UiHelper.hBox(this);
-        r2.addView(kpi("bell", "নোটিশ ব্যানার", appConfig.annActive ? "চালু" : "বন্ধ", appConfig.annActive ? tm.amber : tm.txt3), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        r2.addView(UiHelper.hSpacer(this, 9));
-        r2.addView(kpi("shield-halved", "মেইনটেনেন্স", appConfig.maintActive ? "চালু" : "স্বাভাবিক", appConfig.maintActive ? tm.rose : tm.brand), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r2.addView(statCard(AdminModels.bn(customRt), "কাস্টম রুটিন"), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r2.addView(UiHelper.hSpacer(this, 12));
+        r2.addView(statCard(AdminModels.bn(banned), "সাসপেন্ড"), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         body.addView(r2);
         body.addView(UiHelper.spacer(this, 12));
 
-        // Class Breakdown
-        LinearLayout cCard = UiHelper.card(this, tm, 14);
-        cCard.addView(UiHelper.text(this, "শ্রেণি ও বিভাগ অনুযায়ী শিক্ষার্থী", 13.5f, tm.txt, Fonts.bold(this)));
-        cCard.addView(UiHelper.spacer(this, 8));
-        String[][] clDefs = { {"c6","ষষ্ঠ শ্রেণি"}, {"c7","সপ্তম শ্রেণি"}, {"c8","অষ্টম শ্রেণি"}, {"ssc","নবম-দশম (SSC)"}, {"hsc","একাদশ-দ্বাদশ (HSC)"} };
-        for (String[] cd : clDefs) {
-            int cnt = clsCount.getOrDefault(cd[0], 0);
-            int pct = total > 0 ? Math.round(cnt * 100f / total) : 0;
-            LinearLayout row = UiHelper.hBox(this);
-            row.setPadding(0, UiHelper.dp(this, 5), 0, UiHelper.dp(this, 5));
-            row.addView(UiHelper.text(this, cd[1], 12, tm.txt, Fonts.med(this)), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            int bw = UiHelper.dp(this, 80);
-            FrameLayout tr = new FrameLayout(this); tr.setBackground(tm.round(tm.surface2, UiHelper.dp(this, 99)));
-            View fl = new View(this); fl.setBackground(tm.round(tm.brand, UiHelper.dp(this, 99)));
-            tr.addView(fl, new FrameLayout.LayoutParams(Math.round(bw * pct / 100f), UiHelper.dp(this, 6)));
-            row.addView(tr, UiHelper.lp(bw, UiHelper.dp(this, 6)));
-            row.addView(UiHelper.hSpacer(this, 8));
-            row.addView(UiHelper.text(this, AdminModels.bn(cnt) + " জন", 11.5f, tm.txt2, Fonts.bold(this)));
-            cCard.addView(row);
-        }
-        cCard.addView(UiHelper.spacer(this, 6));
-        cCard.addView(UiHelper.text(this, "বিভাগ: বিজ্ঞান " + AdminModels.bn(gSci) + " • মানবিক " + AdminModels.bn(gHum) + " • ব্যবসায় শিক্ষা " + AdminModels.bn(gBus), 11, tm.txt2, Fonts.semi(this)));
-        body.addView(cCard);
+        // Total study time card
+        LinearLayout timeCard = UiKit.cardBox(this, tm, 16);
+        timeCard.addView(UiHelper.text(this, "মোট পড়ার সময়", 15.5f, tm.txt, Fonts.bold(this)));
+        timeCard.addView(UiHelper.spacer(this, 3));
+        long totalHours = Math.round(totalSec / 3600.0);
+        timeCard.addView(UiHelper.text(this,
+            AdminModels.bn(String.format(Locale.US, "%,d", totalHours)) + " ঘণ্টা",
+            12.5f, tm.txt2, Fonts.reg(this)));
+        body.addView(timeCard);
         body.addView(UiHelper.spacer(this, 12));
 
-        // Top Streak Leaderboard
-        LinearLayout topCard = UiHelper.card(this, tm, 14);
-        topCard.addView(UiHelper.text(this, "টপ স্ট্রিক শিক্ষার্থী", 13.5f, tm.txt, Fonts.bold(this)));
-        topCard.addView(UiHelper.spacer(this, 8));
+        // Class & group breakdown card
+        LinearLayout gCard = UiKit.cardBox(this, tm, 16);
+        gCard.addView(UiHelper.text(this, "ক্লাস ও গ্রুপ", 15.5f, tm.txt, Fonts.bold(this)));
+        gCard.addView(UiHelper.spacer(this, 10));
+        Object[][] gDefs = {
+            {"বিজ্ঞান", gSci},
+            {"ব্যবসায়", gBus},
+            {"মানবিক", gHum}
+        };
+        for (int i = 0; i < gDefs.length; i++) {
+            int cnt = (Integer) gDefs[i][1];
+            int pct = total > 0 ? Math.round(cnt * 100f / total) : 0;
+            gCard.addView(UiHelper.text(this, gDefs[i][0] + ": " + AdminModels.bn(pct) + "%", 12.5f, tm.txt2, Fonts.reg(this)));
+            gCard.addView(UiHelper.spacer(this, 6));
+            gCard.addView(UiKit.progressBar(this, tm, pct / 100f));
+            if (i < gDefs.length - 1) gCard.addView(UiHelper.spacer(this, 12));
+        }
+        body.addView(gCard);
+
+        // Streak leaderboard
+        body.addView(UiKit.sectionTitle(this, tm, "স্ট্রিক লিডারবোর্ড"));
         List<AdminModels.UserRecord> sorted = new ArrayList<>(users);
         sorted.sort((a, b) -> Integer.compare(b.streak, a.streak));
-        int show = Math.min(5, sorted.size());
-        if (show == 0) topCard.addView(UiHelper.text(this, "এখনো কোনো ইউজার ডেটা লোড হয়নি।", 12, tm.txt3, Fonts.reg(this)));
-        for (int i = 0; i < show; i++) {
-            AdminModels.UserRecord u = sorted.get(i);
-            LinearLayout row = UiHelper.hBox(this);
-            row.setBackground(tm.round(tm.surface2, UiHelper.dp(this, 10)));
-            row.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
-            row.addView(UiHelper.text(this, AdminModels.bn(i + 1) + ".", 12, tm.amber, Fonts.bold(this)));
-            row.addView(UiHelper.hSpacer(this, 8));
-            LinearLayout inf = UiHelper.vBox(this);
-            inf.addView(UiHelper.text(this, u.fullName, 12.5f, tm.txt, Fonts.bold(this)));
-            inf.addView(UiHelper.text(this, u.classLevel.toUpperCase() + " • " + AdminModels.bn(u.completedChapters) + " অধ্যায়", 10.5f, tm.txt2, Fonts.reg(this)));
-            row.addView(inf, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            row.addView(UiHelper.text(this, "🔥 " + AdminModels.bn(u.streak) + " দিন", 11.5f, tm.amber, Fonts.bold(this)));
-            row.setOnClickListener(v -> showUserDetail(u));
-            topCard.addView(row);
-            if (i < show - 1) topCard.addView(UiHelper.spacer(this, 6));
+        int show = Math.min(3, sorted.size());
+        if (show == 0) {
+            LinearLayout emp = UiKit.cardBox(this, tm, 16);
+            emp.addView(UiHelper.text(this, "এখনো কোনো ইউজার ডেটা লোড হয়নি।", 12.5f, tm.txt2, Fonts.reg(this)));
+            body.addView(emp);
         }
-        body.addView(topCard);
+        for (int i = 0; i < show; i++) {
+            final AdminModels.UserRecord u = sorted.get(i);
+            LinearLayout row = UiKit.rowCard(this, tm,
+                i == 0 ? "amber" : "indigo",
+                i == 0 ? "trophy" : "medal",
+                AdminModels.bn(i + 1) + ". " + u.fullName,
+                AdminModels.bn(u.streak) + " দিন", null);
+            row.setOnClickListener(v -> { UiHelper.buzz(this, 8); openUserDetail(u); });
+            body.addView(row);
+            body.addView(UiHelper.spacer(this, 12));
+        }
+    }
+
+    private LinearLayout statCard(String value, String label) {
+        LinearLayout c = UiKit.cardBox(this, tm, 16);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView v = UiHelper.text(this, value, 22, tm.txt, Fonts.numBold(this));
+        v.setGravity(Gravity.CENTER);
+        c.addView(v);
+        c.addView(UiHelper.spacer(this, 3));
+        TextView l = UiHelper.text(this, label, 12, tm.txt2, Fonts.reg(this));
+        l.setGravity(Gravity.CENTER);
+        c.addView(l);
+        return c;
+    }
+
+    private void openUserDetail(AdminModels.UserRecord u) {
+        detailUser = u;
+        userMode = 1;
+        if (currentTab != 1) {
+            currentTab = 1;
+            paintChrome();
+        }
+        renderCurrentTab();
     }
 
     // =========================================================================
     // TAB 2: USERS MANAGEMENT (Search, Filter, Profile, Routine, Suspend, Reset, Delete)
     // =========================================================================
-    private void renderUsers(LinearLayout body) {
-        EditText search = input("নাম, ইমেইল, কলেজ বা রোল দিয়ে খুঁজুন...", userQuery, InputType.TYPE_CLASS_TEXT);
-        body.addView(search);
-        body.addView(UiHelper.spacer(this, 9));
+    private String groupBn(String group) {
+        if ("humanities".equals(group)) return "মানবিক";
+        if ("business".equals(group)) return "ব্যবসায়";
+        if ("science".equals(group)) return "বিজ্ঞান";
+        return "সাধারণ";
+    }
 
+    private void renderUsers(LinearLayout body) {
+        body.addView(UiKit.screenHeader(this, tm, "স্টুডেন্ট", AdminModels.bn(users.size()) + " জন"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        // Search pill
+        LinearLayout searchWrap = UiHelper.hBox(this);
+        searchWrap.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 99)));
+        searchWrap.setClipChildren(false);
+        searchWrap.setPadding(UiHelper.dp(this, 16), 0, UiHelper.dp(this, 12), 0);
+        searchWrap.addView(Icons.view(this, "magnifying-glass", 15, tm.txt3));
+        searchWrap.addView(UiHelper.hSpacer(this, 9));
+        EditText search = new EditText(this);
+        search.setHint("নাম বা ইমেইল খুঁজুন");
+        search.setHintTextColor(tm.txt3);
+        search.setTextColor(tm.txt);
+        search.setTextSize(14f);
+        search.setTypeface(Fonts.reg(this));
+        search.setBackgroundColor(Color.TRANSPARENT);
+        search.setSingleLine(true);
+        search.setPadding(0, UiHelper.dp(this, 13), 0, UiHelper.dp(this, 13));
+        if (userQuery != null && !userQuery.isEmpty()) search.setText(userQuery);
+        searchWrap.addView(search, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        body.addView(searchWrap);
+        body.addView(UiHelper.spacer(this, 12));
+
+        // Filter chips: সব / বিজ্ঞান / ব্যবসায় / মানবিক / সাসপেন্ড
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setClipChildren(false);
         LinearLayout chips = UiHelper.hBox(this);
-        String[][] fDefs = { {"all","সবগুলো"}, {"school","৬ষ্ঠ–৮ম"}, {"ssc","SSC"}, {"hsc","HSC"}, {"routine","কাস্টম রুটিন"}, {"banned","স্থগিত"} };
+        String[][] fDefs = {
+            {"all", "সব"},
+            {"science", "বিজ্ঞান"},
+            {"business", "ব্যবসায়"},
+            {"humanities", "মানবিক"},
+            {"banned", "সাসপেন্ড"}
+        };
         for (int i = 0; i < fDefs.length; i++) {
             final String fk = fDefs[i][0];
             boolean on = fk.equals(userFilter);
-            TextView ch = UiHelper.text(this, fDefs[i][1], 11.5f, on ? Color.WHITE : tm.txt2, Fonts.bold(this));
-            ch.setBackground(on ? tm.round(tm.brand, UiHelper.dp(this, 99))
-                : tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 99)));
-            ch.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 6), UiHelper.dp(this, 12), UiHelper.dp(this, 6));
-            ch.setOnClickListener(v -> { userFilter = fk; renderCurrentTab(); });
+            TextView ch = UiKit.chip(this, tm, fDefs[i][1], on);
+            ch.setOnClickListener(v -> { userFilter = fk; UiHelper.buzz(this, 8); renderCurrentTab(); });
             chips.addView(ch);
-            if (i < fDefs.length - 1) chips.addView(UiHelper.hSpacer(this, 6));
+            if (i < fDefs.length - 1) chips.addView(UiHelper.hSpacer(this, 8));
         }
         hsv.addView(chips);
         body.addView(hsv);
-        body.addView(UiHelper.spacer(this, 10));
+        body.addView(UiHelper.spacer(this, 14));
 
         LinearLayout listBox = UiHelper.vBox(this);
+        listBox.setClipChildren(false);
         body.addView(listBox);
 
         Runnable paintList = () -> {
@@ -498,10 +613,9 @@ public class MainActivity extends Activity {
             int count = 0;
             for (AdminModels.UserRecord u : users) {
                 boolean ok = true;
-                if ("school".equals(userFilter)) ok = u.classLevel.startsWith("c");
-                else if ("ssc".equals(userFilter)) ok = "ssc".equals(u.classLevel);
-                else if ("hsc".equals(userFilter)) ok = "hsc".equals(u.classLevel);
-                else if ("routine".equals(userFilter)) ok = u.hasCustomRoutine;
+                if ("science".equals(userFilter)) ok = "science".equals(u.group);
+                else if ("business".equals(userFilter)) ok = "business".equals(u.group);
+                else if ("humanities".equals(userFilter)) ok = "humanities".equals(u.group);
                 else if ("banned".equals(userFilter)) ok = u.banned;
                 if (ok && !q.isEmpty()) {
                     String hay = (u.fullName + " " + u.email + " " + u.college + " " + u.roll + " " + u.reg).toLowerCase();
@@ -509,28 +623,16 @@ public class MainActivity extends Activity {
                 }
                 if (!ok) continue;
                 count++;
-                LinearLayout c = UiHelper.card(this, tm, 12);
-                LinearLayout row = UiHelper.hBox(this);
-                TextView badge = UiHelper.text(this, u.classLevel.toUpperCase(), 10.5f, u.banned ? tm.rose : tm.brand, Fonts.bold(this));
-                badge.setGravity(Gravity.CENTER);
-                badge.setBackground(tm.round(u.banned ? ThemeManager.withAlpha(tm.rose, 26) : tm.brandSoft, UiHelper.dp(this, 9)));
-                row.addView(badge, UiHelper.lp(UiHelper.dp(this, 44), UiHelper.dp(this, 36)));
-                row.addView(UiHelper.hSpacer(this, 10));
-
-                LinearLayout inf = UiHelper.vBox(this);
-                inf.addView(UiHelper.text(this, u.fullName + (u.banned ? " (স্থগিত)" : ""), 13, u.banned ? tm.rose : tm.txt, Fonts.bold(this)));
-                inf.addView(UiHelper.text(this, (u.email.isEmpty() ? u.uid : u.email), 10.8f, tm.txt2, Fonts.reg(this)));
-                inf.addView(UiHelper.text(this,
-                    AdminModels.bn(u.completedChapters) + " অধ্যায় • "
-                        + AdminModels.bn(String.format(Locale.US, "%.1f", u.totalStudySeconds / 3600.0)) + "h • 🔥" + AdminModels.bn(u.streak)
-                        + (u.hasCustomRoutine ? " • 📅 কাস্টম রুটিন" : ""),
-                    10.5f, tm.brand, Fonts.semi(this)));
-                row.addView(inf, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-                row.addView(Icons.view(this, "chevron-right", 11, tm.txt3));
-                c.addView(row);
-                c.setOnClickListener(v -> showUserDetail(u));
-                listBox.addView(c);
-                listBox.addView(UiHelper.spacer(this, 8));
+                String sub = u.banned ? "সাসপেন্ড করা"
+                    : groupBn(u.group) + ", "
+                        + AdminModels.bn(String.format(Locale.US, "%.1f", u.totalStudySeconds / 3600.0)) + " ঘণ্টা পড়া";
+                LinearLayout row = UiKit.rowCard(this, tm,
+                    u.banned ? "amber" : "indigo",
+                    u.banned ? "user-xmark" : "user",
+                    u.fullName, sub, "chevron");
+                row.setOnClickListener(v -> { UiHelper.buzz(this, 8); openUserDetail(u); });
+                listBox.addView(row);
+                listBox.addView(UiHelper.spacer(this, 12));
             }
             if (count == 0) {
                 TextView emp = UiHelper.text(this, "কোনো শিক্ষার্থী পাওয়া যায়নি।", 12.5f, tm.txt3, Fonts.med(this));
@@ -548,45 +650,74 @@ public class MainActivity extends Activity {
         paintList.run();
     }
 
-    private void showUserDetail(AdminModels.UserRecord u) {
-        Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    private void renderUserDetailPage(LinearLayout body, AdminModels.UserRecord u) {
+        body.addView(UiKit.screenHeader(this, tm, u.fullName,
+            u.email != null && !u.email.isEmpty() ? u.email : u.college));
+        body.addView(UiHelper.spacer(this, 14));
 
-        LinearLayout outer = UiHelper.vBox(this);
-        int m = UiHelper.dp(this, 14); outer.setPadding(m, m, m, m);
-        LinearLayout card = UiHelper.card(this, tm, 18);
+        // Profile form card
+        LinearLayout form = UiKit.cardBox(this, tm, 16);
+        form.addView(formLabel("নাম"));
+        EditText nmIn = input("", u.fullName, InputType.TYPE_CLASS_TEXT);
+        form.addView(nmIn);
+        form.addView(UiHelper.spacer(this, 12));
+        form.addView(formLabel("কলেজ/স্কুল"));
+        EditText colIn = input("", u.college, InputType.TYPE_CLASS_TEXT);
+        form.addView(colIn);
+        form.addView(UiHelper.spacer(this, 12));
+        form.addView(formLabel("রোল"));
+        EditText rlIn = input("", u.roll, InputType.TYPE_CLASS_TEXT);
+        form.addView(rlIn);
+        form.addView(UiHelper.spacer(this, 12));
+        form.addView(formLabel("রেজিস্ট্রেশন"));
+        EditText rgIn = input("", u.reg, InputType.TYPE_CLASS_TEXT);
+        form.addView(rgIn);
+        form.addView(UiHelper.spacer(this, 12));
+        form.addView(formLabel("ব্যাচ"));
+        EditText btIn = input("", u.batch, InputType.TYPE_CLASS_TEXT);
+        form.addView(btIn);
+        form.addView(UiHelper.spacer(this, 12));
+        form.addView(UiHelper.text(this,
+            "শ্রেণি: " + u.classLevel.toUpperCase() + " (" + groupBn(u.group) + ") • বোর্ড: " + u.board,
+            11.5f, tm.txt2, Fonts.reg(this)));
+        form.addView(UiHelper.spacer(this, 4));
+        form.addView(UiHelper.text(this,
+            "অধ্যায় সম্পন্ন: " + AdminModels.bn(u.completedChapters) + " • স্টেপ: " + AdminModels.bn(u.completedSteps)
+                + " • মোট পড়া: " + AdminModels.bn(String.format(Locale.US, "%.1f", u.totalStudySeconds / 3600.0)) + " ঘণ্টা • স্ট্রিক: "
+                + AdminModels.bn(u.streak) + " দিন",
+            11.5f, tm.txt2, Fonts.reg(this)));
+        form.addView(UiHelper.spacer(this, 14));
+        LinearLayout saveBtn = UiKit.amberButton(this, tm, "প্রোফাইল সেভ করুন");
+        saveBtn.setOnClickListener(v -> {
+            try {
+                JSONObject patch = new JSONObject();
+                patch.put("fullName", nmIn.getText().toString().trim());
+                patch.put("college", colIn.getText().toString().trim());
+                patch.put("roll", rlIn.getText().toString().trim());
+                patch.put("reg", rgIn.getText().toString().trim());
+                patch.put("batch", btIn.getText().toString().trim());
+                api.updateUserProfile(u.uid, patch, new AdminFirebaseApi.Callback<Boolean>() {
+                    @Override public void onSuccess(Boolean ok) {
+                        u.fullName = nmIn.getText().toString().trim();
+                        u.college = colIn.getText().toString().trim();
+                        u.roll = rlIn.getText().toString().trim();
+                        u.reg = rgIn.getText().toString().trim();
+                        u.batch = btIn.getText().toString().trim();
+                        toast("প্রোফাইল আপডেট হয়েছে!");
+                        refreshCloudData();
+                    }
+                    @Override public void onError(String m) { toast(m); }
+                });
+            } catch (Exception ignored) {}
+        });
+        form.addView(saveBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
+        body.addView(form);
+        body.addView(UiHelper.spacer(this, 12));
 
-        LinearLayout h = UiHelper.hBox(this);
-        h.addView(UiHelper.text(this, u.fullName, 16, tm.txt, Fonts.bold(this)), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        TextView x = Icons.view(this, "xmark", 13, tm.txt2);
-        x.setBackground(tm.round(tm.surface2, UiHelper.dp(this, 8)));
-        x.setOnClickListener(v -> d.dismiss());
-        h.addView(x, UiHelper.lp(UiHelper.dp(this, 30), UiHelper.dp(this, 30)));
-        card.addView(h);
-        card.addView(UiHelper.text(this, u.email + " • " + u.college, 11.5f, tm.txt2, Fonts.reg(this)));
-        card.addView(UiHelper.spacer(this, 10));
-
-        LinearLayout box = UiHelper.vBox(this);
-        box.setBackground(tm.round(tm.surface2, UiHelper.dp(this, 11)));
-        box.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
-        box.addView(UiHelper.text(this, "শ্রেণি: " + u.classLevel.toUpperCase() + " (" + u.group + ") • বোর্ড: " + u.board, 11.8f, tm.txt, Fonts.semi(this)));
-        box.addView(UiHelper.text(this, "রোল: " + u.roll + " • রেজি: " + u.reg + " • ব্যাচ: " + u.batch, 11.5f, tm.txt2, Fonts.reg(this)));
-        box.addView(UiHelper.text(this, "অধ্যায় সম্পন্ন: " + AdminModels.bn(u.completedChapters) + " • স্টেপ: " + AdminModels.bn(u.completedSteps) + " • মোট পড়া: " + AdminModels.bn(String.format(Locale.US, "%.1f", u.totalStudySeconds / 3600.0)) + "h", 11.5f, tm.brand, Fonts.bold(this)));
-        box.addView(UiHelper.text(this, "কাস্টম রুটিন: " + (u.hasCustomRoutine ? "আছে (" + AdminModels.bn(u.routine.totalPeriods()) + "টি পিরিয়ড)" : "ডিফল্ট ব্যবহার করছে"), 11.5f, tm.amber, Fonts.semi(this)));
-        card.addView(box);
-        card.addView(UiHelper.spacer(this, 12));
-
-        // Edit User Profile
-        card.addView(actionBtn("user-pen", "প্রোফাইল তথ্য এডিট করুন", tm.txt, tm.surface2, tm.line, () -> {
-            d.dismiss();
-            showEditUserDialog(u);
-        }));
-        card.addView(UiHelper.spacer(this, 8));
-
-        // View / Edit User's Routine!
-        card.addView(actionBtn("calendar-day", "ইউজারের রুটিন দেখুন / এডিট করুন", Color.WHITE, tm.brand, tm.brand, () -> {
-            d.dismiss();
+        LinearLayout rtRow = UiKit.rowCard(this, tm, "indigo", "calendar-day",
+            "রুটিন দেখুন ও বদলান", u.hasCustomRoutine ? "কাস্টম রুটিন" : "ডিফল্ট রুটিন", "chevron");
+        rtRow.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
             new AdminRoutineEditor(this, tm, new AdminRoutineEditor.Listener() {
                 @Override public void onSave(AdminModels.RoutineData updated) {
                     api.saveUserRoutine(u.uid, updated, new AdminFirebaseApi.Callback<Boolean>() {
@@ -601,65 +732,120 @@ public class MainActivity extends Activity {
                     });
                 }
             }).show(u.routine, u.fullName + " - রুটিন", "ডিফল্ট করুন");
-        }));
-        card.addView(UiHelper.spacer(this, 8));
+        });
+        body.addView(rtRow);
+        body.addView(UiHelper.spacer(this, 12));
 
-        // Send Password Reset Email (Firebase Auth hashes passwords and never exposes plaintext)
-        if (u.email != null && !u.email.isEmpty()) {
-            card.addView(actionBtn("key", "পাসওয়ার্ড রিসেট ইমেইল পাঠান", tm.blue,
-                ThemeManager.withAlpha(tm.blue, 22), tm.blue, () -> {
-                    api.sendPasswordResetEmail(u.email, new AdminFirebaseApi.Callback<Boolean>() {
-                        @Override public void onSuccess(Boolean ok) {
-                            toast("রিসেট লিংক পাঠানো হয়েছে: " + u.email);
-                        }
-                        @Override public void onError(String m) { toast(m); }
-                    });
-                }));
-            card.addView(UiHelper.spacer(this, 8));
-        }
-
-        // Suspend / Unblock
-        card.addView(actionBtn("ban", u.banned ? "অ্যাকাউন্ট আনব্লক করুন" : "অ্যাকাউন্ট স্থগিত (ব্লক) করুন",
-            u.banned ? tm.brand : tm.amber, tm.surface2, u.banned ? tm.brand : tm.amber, () -> {
-                boolean next = !u.banned;
-                api.setUserBanned(u.uid, next, new AdminFirebaseApi.Callback<Boolean>() {
-                    @Override public void onSuccess(Boolean ok) {
-                        u.banned = next; d.dismiss();
-                        toast(next ? "অ্যাকাউন্ট স্থগিত করা হয়েছে" : "অ্যাকাউন্ট আনব্লক করা হয়েছে");
-                        renderCurrentTab();
-                    }
+        LinearLayout rtReset = UiKit.rowCard(this, tm, "amber", "rotate-left",
+            "রুটিন রিসেট", "ডিফল্টে ফিরে যাবে", "chevron");
+        rtReset.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            new AlertDialog.Builder(this)
+                .setTitle("রুটিন রিসেট নিশ্চিত করুন")
+                .setMessage(u.fullName + "-এর কাস্টম রুটিন সরিয়ে ডিফল্ট রুটিন ব্যবহার হবে।")
+                .setPositiveButton("রিসেট করুন", (dlg, w) -> api.deleteUserRoutine(u.uid, new AdminFirebaseApi.Callback<Boolean>() {
+                    @Override public void onSuccess(Boolean ok) { toast("ইউজারের রুটিন ডিফল্টে রিসেট হয়েছে!"); refreshCloudData(); }
                     @Override public void onError(String m) { toast(m); }
-                });
-            }));
-        card.addView(UiHelper.spacer(this, 8));
+                })).setNegativeButton("বাতিল", null).show();
+        });
+        body.addView(rtReset);
+        body.addView(UiHelper.spacer(this, 12));
 
-        // Reset progress
-        card.addView(actionBtn("rotate-left", "ইউজারের প্রগ্রেস রিসেট", tm.amber,
-            ThemeManager.withAlpha(tm.amber, 20), tm.amber, () ->
+        LinearLayout progReset = UiKit.rowCard(this, tm, "amber", "eraser",
+            "অগ্রগতি রিসেট", "আগে নিশ্চিত করতে বলবে", "chevron");
+        progReset.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
             new AlertDialog.Builder(this)
                 .setTitle("প্রগ্রেস রিসেট নিশ্চিত করুন")
                 .setMessage(u.fullName + "-এর সব প্রগ্রেস ও স্টাডি লগ মুছে যাবে!")
                 .setPositiveButton("হ্যাঁ, রিসেট", (dlg, w) -> api.resetUserProgress(u.uid, new AdminFirebaseApi.Callback<Boolean>() {
-                    @Override public void onSuccess(Boolean ok) { d.dismiss(); toast("প্রগ্রেস রিসেট সম্পন্ন"); refreshCloudData(); }
+                    @Override public void onSuccess(Boolean ok) { toast("প্রগ্রেস রিসেট সম্পন্ন"); refreshCloudData(); }
                     @Override public void onError(String m) { toast(m); }
-                })).setNegativeButton("বাতিল", null).show()));
-        card.addView(UiHelper.spacer(this, 8));
+                })).setNegativeButton("বাতিল", null).show();
+        });
+        body.addView(progReset);
+        body.addView(UiHelper.spacer(this, 12));
 
-        // Delete User
-        card.addView(actionBtn("trash-can", "ইউজার সম্পূর্ণ ডিলিট করুন", tm.rose,
-            ThemeManager.withAlpha(tm.rose, 22), tm.rose, () ->
+        if (u.email != null && !u.email.isEmpty()) {
+            LinearLayout pwRow = UiKit.rowCard(this, tm, "indigo", "envelope",
+                "পাসওয়ার্ড রিসেট ইমেইল", "লিংক পাঠান", "chevron");
+            pwRow.setOnClickListener(v -> {
+                UiHelper.buzz(this, 8);
+                api.sendPasswordResetEmail(u.email, new AdminFirebaseApi.Callback<Boolean>() {
+                    @Override public void onSuccess(Boolean ok) { toast("রিসেট লিংক পাঠানো হয়েছে: " + u.email); }
+                    @Override public void onError(String m) { toast(m); }
+                });
+            });
+            body.addView(pwRow);
+            body.addView(UiHelper.spacer(this, 12));
+        }
+
+        TextView suspendBtn = dangerOutlineBtn(u.banned ? "সাসপেন্ড তুলে নিন" : "সাসপেন্ড করুন");
+        suspendBtn.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            boolean next = !u.banned;
+            api.setUserBanned(u.uid, next, new AdminFirebaseApi.Callback<Boolean>() {
+                @Override public void onSuccess(Boolean ok) {
+                    u.banned = next;
+                    toast(next ? "অ্যাকাউন্ট স্থগিত করা হয়েছে" : "অ্যাকাউন্ট আনব্লক করা হয়েছে");
+                    renderCurrentTab();
+                }
+                @Override public void onError(String m) { toast(m); }
+            });
+        });
+        body.addView(suspendBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
+        body.addView(UiHelper.spacer(this, 12));
+
+        TextView deleteBtn = dangerOutlineBtn("স্থায়ীভাবে ডিলিট করুন");
+        deleteBtn.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            EditText confirmIn = input("স্টুডেন্টের ইমেইল লিখুন", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            LinearLayout f = UiHelper.vBox(this);
+            int fp = UiHelper.dp(this, 16);
+            f.setPadding(fp, fp, fp, UiHelper.dp(this, 4));
+            f.addView(UiHelper.text(this, u.fullName + "-এর সব ডেটা স্থায়ীভাবে মুছে যাবে। নিশ্চিত করতে ইমেইল লিখুন।",
+                12.5f, tm.txt2, Fonts.reg(this)));
+            f.addView(UiHelper.spacer(this, 10));
+            f.addView(confirmIn);
             new AlertDialog.Builder(this)
                 .setTitle("সতর্কতা: সম্পূর্ণ ডিলিট!")
-                .setMessage(u.fullName + "-এর সব ডেটা ক্লাউড থেকে স্থায়ীভাবে মুছে যাবে।")
-                .setPositiveButton("ডিলিট", (dlg, w) -> api.deleteUserCompletely(u.uid, new AdminFirebaseApi.Callback<Boolean>() {
-                    @Override public void onSuccess(Boolean ok) { d.dismiss(); toast("ইউজার ডিলিট করা হয়েছে"); refreshCloudData(); }
-                    @Override public void onError(String m) { toast(m); }
-                })).setNegativeButton("বাতিল", null).show()));
+                .setView(f)
+                .setPositiveButton("ডিলিট", (dlg, w) -> {
+                    String typed = confirmIn.getText().toString().trim();
+                    if (!typed.equalsIgnoreCase(u.email == null ? "" : u.email.trim())) {
+                        toast("ইমেইল মিলছে না — ডিলিট হয়নি");
+                        return;
+                    }
+                    api.deleteUserCompletely(u.uid, new AdminFirebaseApi.Callback<Boolean>() {
+                        @Override public void onSuccess(Boolean ok) {
+                            userMode = 0;
+                            detailUser = null;
+                            toast("ইউজার ডিলিট করা হয়েছে");
+                            refreshCloudData();
+                        }
+                        @Override public void onError(String m) { toast(m); }
+                    });
+                }).setNegativeButton("বাতিল", null).show();
+        });
+        body.addView(deleteBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
+        body.addView(UiHelper.spacer(this, 10));
+        body.addView(UiHelper.text(this, "ডিলিটের আগে স্টুডেন্টের ইমেইল লিখে নিশ্চিত করতে হবে।",
+            12, tm.txt2, Fonts.reg(this)));
+    }
 
-        outer.addView(card);
-        d.setContentView(outer);
-        if (d.getWindow() != null) d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        d.show();
+    private TextView dangerOutlineBtn(String label) {
+        TextView b = UiHelper.text(this, label, 14.5f, tm.rose, Fonts.bold(this));
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(tm.roundBorder(Color.TRANSPARENT, ThemeManager.withAlpha(tm.rose, 140), UiHelper.dp(this, 1), UiHelper.dp(this, 16)));
+        b.setClipToOutline(true);
+        UiKit.pressScale(b);
+        return b;
+    }
+
+    private TextView formLabel(String text) {
+        TextView tv = UiHelper.text(this, text, 12.5f, tm.txt2, Fonts.semi(this));
+        tv.setPadding(0, 0, 0, UiHelper.dp(this, 6));
+        return tv;
     }
 
     private void showEditUserDialog(AdminModels.UserRecord u) {
@@ -699,226 +885,849 @@ public class MainActivity extends Activity {
     // =========================================================================
     // TAB 3: LIVE APP CONTROL (Notice, Update, Maintenance, Flags, Global Default Routine)
     // =========================================================================
-    private void renderControls(LinearLayout body) {
+    // =========================================================================
+    // CONTROL TAB: menu + sub-pages (notice / maintenance / update / branding / features / support / room / admins)
+    // =========================================================================
+    private void captureAllControlFields() {
+        try {
+            AdminModels.AppConfig c = appConfig;
+            c.annActive = annOn;
+            if (annTitleIn != null) c.annTitle = annTitleIn.getText().toString().trim();
+            if (annMsgIn != null) c.annMessage = annMsgIn.getText().toString().trim();
+            if (annUrlIn != null) c.annActionUrl = annUrlIn.getText().toString().trim();
+            c.annType = annTypeS;
+            if (rePushOn) c.annId = "ann_" + System.currentTimeMillis();
+
+            c.maintActive = maintOn;
+            if (mnTitleIn != null) c.maintTitle = mnTitleIn.getText().toString().trim();
+            if (mnMsgIn != null) c.maintMessage = mnMsgIn.getText().toString().trim();
+
+            if (upCodeIn != null) {
+                try { c.updateCode = Integer.parseInt(upCodeIn.getText().toString().trim()); } catch (Exception ignored) {}
+            }
+            if (upNameIn != null) c.updateName = upNameIn.getText().toString().trim();
+            if (upMsgIn != null) c.updateMessage = upMsgIn.getText().toString().trim();
+            if (upUrlIn != null) c.updateUrl = upUrlIn.getText().toString().trim();
+            c.updateForce = forceOn;
+
+            if (brandNameIn != null) c.appName = brandNameIn.getText().toString().trim();
+            if (brandAuthIn != null) c.authorName = brandAuthIn.getText().toString().trim();
+            if (brandTagIn != null) c.tagline = brandTagIn.getText().toString().trim();
+
+            c.routineEnabled = featRtOn;
+            c.timerEnabled = featTmOn;
+            c.cloudSyncEnabled = featClOn;
+
+            if (c.support != null) {
+                c.support.enabled = supOn;
+                if (supKickIn != null) c.support.heroKicker = supKickIn.getText().toString().trim();
+                if (supHTitleIn != null) c.support.heroTitle = supHTitleIn.getText().toString().trim();
+                if (supHSubIn != null) c.support.heroSubtitle = supHSubIn.getText().toString().trim();
+                if (supNoteTIn != null) c.support.noteTitle = supNoteTIn.getText().toString().trim();
+                if (supNoteIn != null) c.support.noteText = supNoteIn.getText().toString().trim();
+                if (c.support.links != null) {
+                    int n = Math.min(supLinkFields.size(), c.support.links.size());
+                    for (int i = 0; i < n; i++) {
+                        EditText[] f = supLinkFields.get(i);
+                        AdminModels.SupportLink l = c.support.links.get(i);
+                        if (f[0] != null) l.title = f[0].getText().toString().trim();
+                        if (f[1] != null) l.subtitle = f[1].getText().toString().trim();
+                        if (f[2] != null) l.url = f[2].getText().toString().trim();
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void publishAllConfig() {
+        captureAllControlFields();
+        api.saveAppConfig(appConfig, new AdminFirebaseApi.Callback<Boolean>() {
+            @Override public void onSuccess(Boolean ok) {
+                UiHelper.buzz(MainActivity.this, 15);
+                toast("✅ লাইভ কনফিগারেশন আপডেট হয়েছে!");
+            }
+            @Override public void onError(String m) { toast(m); }
+        });
+    }
+
+    private LinearLayout publishBtnView() {
+        LinearLayout b = UiKit.publishButton(this, tm);
+        b.setOnClickListener(v -> { UiHelper.buzz(this, 8); publishAllConfig(); });
+        return b;
+    }
+
+    private LinearLayout switchRow(ThemeManager tm2, String title, String sub, FrameLayout sw) {
+        LinearLayout row = UiHelper.hBox(this);
+        LinearLayout col = UiHelper.vBox(this);
+        col.addView(UiHelper.text(this, title, 15, tm2.txt, Fonts.bold(this)));
+        if (sub != null && !sub.isEmpty()) {
+            col.addView(UiHelper.spacer(this, 2));
+            col.addView(UiHelper.text(this, sub, 12, tm2.txt2, Fonts.reg(this)));
+        }
+        row.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(sw);
+        return row;
+    }
+
+    private void gotoControlMode(int m) {
+        captureAllControlFields();
+        stopRoomPoll();
+        controlMode = m;
+        renderCurrentTab();
+    }
+
+    private void renderControlMenu(LinearLayout body) {
+        body.addView(UiKit.screenHeader(this, tm, "কন্ট্রোল", "অ্যাপের আচরণ এখান থেকে বদলান"));
+        body.addView(UiHelper.spacer(this, 14));
+        Object[][] rows = {
+            {1, "লাইভ নোটিশ", "ঘোষণা পাঠান", "megaphone"},
+            {2, "মেইনটেন্যান্স", "অ্যাপ সাময়িক বন্ধ", "wrench"},
+            {3, "অ্যাপ আপডেট", "ভার্সন ও Force Update", "download"},
+            {4, "ব্র্যান্ডিং", "নাম ও tagline", "tag"},
+            {5, "ফিচার ফ্ল্যাগ", "রুটিন, টাইমার, সিঙ্ক", "eye"},
+            {6, "যোগাযোগ সাপোর্ট", "লিংক ও লেখা", "headset"},
+            {7, "স্টাডি রুম", "লাইভ মডারেশন", "tower-broadcast"},
+            {8, "অ্যাডমিন অ্যাকাউন্ট", "অ্যাডমিন যোগ বা সরান", "shield-halved"}
+        };
+        for (Object[] r : rows) {
+            final int mode = (Integer) r[0];
+            LinearLayout row = UiKit.rowCard(this, tm, "indigo", (String) r[3],
+                (String) r[1], (String) r[2], "chevron");
+            row.setOnClickListener(v -> { UiHelper.buzz(this, 8); gotoControlMode(mode); });
+            body.addView(row);
+            body.addView(UiHelper.spacer(this, 12));
+        }
+    }
+
+    private void renderNoticePage(LinearLayout body) {
         AdminModels.AppConfig c = appConfig;
+        annOn = c.annActive;
+        annTypeS = (c.annType == null || c.annType.isEmpty()) ? "info" : c.annType;
 
-        // 1. Live Announcement
-        LinearLayout annCard = UiHelper.card(this, tm, 14);
-        annCard.addView(UiHelper.text(this, "লাইভ নোটিশ / ঘোষণা ব্যানার", 14, tm.txt, Fonts.bold(this)));
-        annCard.addView(UiHelper.spacer(this, 8));
-        Switch annSw = makeSwitch("নোটিশ ব্যানার চালু রাখুন", c.annActive);
-        EditText annTitle = input("শিরোনাম", c.annTitle, InputType.TYPE_CLASS_TEXT);
-        EditText annMsg = input("বার্তা লিখুন...", c.annMessage, InputType.TYPE_CLASS_TEXT);
-        EditText annUrl = input("ক্লিকেবল লিংক (ঐচ্ছিক https://...)", c.annActionUrl, InputType.TYPE_TEXT_VARIATION_URI);
-        CheckBox rePush = new CheckBox(this);
-        rePush.setText("নতুন আইডি দিয়ে সবার ফোনে আবার দেখান"); rePush.setTextColor(tm.txt);
-        annCard.addView(annSw); annCard.addView(UiHelper.spacer(this, 8));
-        annCard.addView(annTitle); annCard.addView(UiHelper.spacer(this, 8));
-        annCard.addView(annMsg); annCard.addView(UiHelper.spacer(this, 8));
-        annCard.addView(annUrl); annCard.addView(UiHelper.spacer(this, 6));
-        annCard.addView(rePush);
-        body.addView(annCard);
-        body.addView(UiHelper.spacer(this, 12));
-
-        // 2. App Update Push
-        LinearLayout upCard = UiHelper.card(this, tm, 14);
-        upCard.addView(UiHelper.text(this, "অ্যাপ আপডেট পুশ (Remote Update)", 14, tm.txt, Fonts.bold(this)));
-        upCard.addView(UiHelper.spacer(this, 8));
-        EditText upCode = input("সর্বশেষ ভার্সন কোড (ইউজার অ্যাপ এখন ৮ — ৯ দিলে আপডেট যাবে)", String.valueOf(c.updateCode), InputType.TYPE_CLASS_NUMBER);
-        EditText upName = input("ভার্সন নাম (যেমন: 2.4.0)", c.updateName, InputType.TYPE_CLASS_TEXT);
-        EditText upMsg = input("আপডেট মেসেজ", c.updateMessage, InputType.TYPE_CLASS_TEXT);
-        EditText upUrl = input("APK ডাউনলোড লিংক (https://...)", c.updateUrl, InputType.TYPE_TEXT_VARIATION_URI);
-        Switch upForce = makeSwitch("Force Update (বাধ্যতামূলক আপডেট)", c.updateForce);
-        upCard.addView(upCode); upCard.addView(UiHelper.spacer(this, 8));
-        upCard.addView(upName); upCard.addView(UiHelper.spacer(this, 8));
-        upCard.addView(upMsg); upCard.addView(UiHelper.spacer(this, 8));
-        upCard.addView(upUrl); upCard.addView(UiHelper.spacer(this, 6));
-        upCard.addView(upForce);
-        body.addView(upCard);
-        body.addView(UiHelper.spacer(this, 12));
-
-        // 3. Maintenance Mode
-        LinearLayout mnCard = UiHelper.card(this, tm, 14);
-        mnCard.addView(UiHelper.text(this, "মেইনটেনেন্স মোড", 14, tm.txt, Fonts.bold(this)));
-        mnCard.addView(UiHelper.spacer(this, 8));
-        Switch mnSw = makeSwitch("অ্যাপ সাময়িক বন্ধ রাখুন", c.maintActive);
-        EditText mnTitle = input("মেইনটেনেন্স শিরোনাম", c.maintTitle, InputType.TYPE_CLASS_TEXT);
-        EditText mnMsg = input("মেইনটেনেন্স বার্তা", c.maintMessage, InputType.TYPE_CLASS_TEXT);
-        mnCard.addView(mnSw); mnCard.addView(UiHelper.spacer(this, 8));
-        mnCard.addView(mnTitle); mnCard.addView(UiHelper.spacer(this, 8));
-        mnCard.addView(mnMsg);
-        body.addView(mnCard);
-        body.addView(UiHelper.spacer(this, 12));
-
-        // 4. Branding & Feature Flags
-        LinearLayout flCard = UiHelper.card(this, tm, 14);
-        flCard.addView(UiHelper.text(this, "ব্র্যান্ডিং ও ফিচার কন্ট্রোল", 14, tm.txt, Fonts.bold(this)));
-        flCard.addView(UiHelper.spacer(this, 8));
-        EditText appNm = input("অ্যাপের নাম", c.appName, InputType.TYPE_CLASS_TEXT);
-        EditText authNm = input("অথর নাম", c.authorName, InputType.TYPE_CLASS_TEXT);
-        Switch fRt = makeSwitch("ক্লাস রুটিন ফিচার চালু", c.routineEnabled);
-        Switch fTm = makeSwitch("টাইমার ফিচার চালু", c.timerEnabled);
-        Switch fCl = makeSwitch("ক্লাউড সিঙ্ক চালু", c.cloudSyncEnabled);
-        flCard.addView(appNm); flCard.addView(UiHelper.spacer(this, 8));
-        flCard.addView(authNm); flCard.addView(UiHelper.spacer(this, 6));
-        flCard.addView(fRt); flCard.addView(fTm); flCard.addView(fCl);
-        body.addView(flCard);
-        body.addView(UiHelper.spacer(this, 12));
-
-        // 5. Global Default Routine Editor
-        LinearLayout drCard = UiHelper.card(this, tm, 14);
-        drCard.addView(UiHelper.text(this, "গ্লোবাল ডিফল্ট রুটিন", 14, tm.txt, Fonts.bold(this)));
-        drCard.addView(UiHelper.text(this, "যে ইউজাররা নিজস্ব রুটিন সেট করেনি, তারা এই রুটিনটি দেখতে পাবে।", 11.5f, tm.txt2, Fonts.reg(this)));
-        drCard.addView(UiHelper.spacer(this, 9));
-        drCard.addView(actionBtn("calendar-day", "ডিফল্ট রুটিন এডিট করুন", tm.brand, tm.brandSoft, tm.brand, () ->
-            new AdminRoutineEditor(this, tm, new AdminRoutineEditor.Listener() {
-                @Override public void onSave(AdminModels.RoutineData updated) {
-                    appConfig.defaultRoutine = updated;
-                    api.saveAppConfig(appConfig, new AdminFirebaseApi.Callback<Boolean>() {
-                        @Override public void onSuccess(Boolean ok) { toast("গ্লোবাল ডিফল্ট রুটিন প্রকাশিত!"); }
-                        @Override public void onError(String m) { toast(m); }
-                    });
-                }
-                @Override public void onClear() {
-                    appConfig.defaultRoutine = null;
-                    api.saveAppConfig(appConfig, new AdminFirebaseApi.Callback<Boolean>() {
-                        @Override public void onSuccess(Boolean ok) { toast("অ্যাপের বিল্ট-ইন ডিফল্টে ফিরে গেছে"); }
-                        @Override public void onError(String m) { toast(m); }
-                    });
-                }
-            }).show(appConfig.defaultRoutine, "গ্লোবাল ডিফল্ট রুটিন", "বিল্ট-ইন রিসেট")));
-        body.addView(drCard);
+        body.addView(UiKit.screenHeader(this, tm, "লাইভ নোটিশ", "সাউন্ডসহ high-priority নোটিফিকেশন"));
         body.addView(UiHelper.spacer(this, 14));
 
-        // MASTER SAVE BUTTON
-        TextView saveAll = UiHelper.text(this, "সব পরিবর্তন Firebase-এ পাবলিশ করুন", 14, Color.WHITE, Fonts.bold(this));
-        saveAll.setGravity(Gravity.CENTER);
-        saveAll.setBackground(tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(this, 13)));
-        saveAll.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 13), UiHelper.dp(this, 16), UiHelper.dp(this, 13));
-        saveAll.setOnClickListener(v -> {
-            c.annActive = annSw.isChecked();
-            c.annTitle = annTitle.getText().toString().trim();
-            c.annMessage = annMsg.getText().toString().trim();
-            c.annActionUrl = annUrl.getText().toString().trim();
-            if (rePush.isChecked() || c.annId == null || c.annId.isEmpty()) c.annId = "ann_" + System.currentTimeMillis();
-            try { c.updateCode = Integer.parseInt(upCode.getText().toString().trim()); } catch (Exception ignored) {}
-            c.updateName = upName.getText().toString().trim();
-            c.updateMessage = upMsg.getText().toString().trim();
-            c.updateUrl = upUrl.getText().toString().trim();
-            c.updateForce = upForce.isChecked();
-            c.maintActive = mnSw.isChecked();
-            c.maintTitle = mnTitle.getText().toString().trim();
-            c.maintMessage = mnMsg.getText().toString().trim();
-            c.appName = appNm.getText().toString().trim();
-            c.authorName = authNm.getText().toString().trim();
-            c.routineEnabled = fRt.isChecked();
-            c.timerEnabled = fTm.isChecked();
-            c.cloudSyncEnabled = fCl.isChecked();
+        LinearLayout card = UiKit.cardBox(this, tm, 16);
+        FrameLayout annSw = UiKit.switchUi(this, tm, annOn);
+        annSw.setOnClickListener(v -> {
+            annOn = !annOn;
+            UiKit.setSwitchUi(annSw, tm, annOn);
+            UiHelper.buzz(this, 8);
+        });
+        card.addView(switchRow(tm, "নোটিশ চালু", "স্টুডেন্টরা দেখতে পাবে", annSw));
+        card.addView(UiHelper.spacer(this, 14));
 
-            api.saveAppConfig(c, new AdminFirebaseApi.Callback<Boolean>() {
-                @Override public void onSuccess(Boolean ok) { UiHelper.buzz(MainActivity.this, 15); toast("✅ লাইভ কনফিগারেশন আপডেট হয়েছে!"); }
+        card.addView(formLabel("শিরোনাম"));
+        annTitleIn = input("", c.annTitle, InputType.TYPE_CLASS_TEXT);
+        card.addView(annTitleIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("বার্তা"));
+        annMsgIn = input("", c.annMessage, InputType.TYPE_CLASS_TEXT);
+        card.addView(annMsgIn);
+        card.addView(UiHelper.spacer(this, 12));
+
+        LinearLayout typeRow = UiHelper.hBox(this);
+        String[][] types = {{"info", "info"}, {"warn", "warn"}, {"success", "success"}};
+        for (String[] tp : types) {
+            final String key = tp[0];
+            TextView chip = UiKit.chip(this, tm, tp[1], key.equals(annTypeS));
+            chip.setOnClickListener(v -> {
+                annTypeS = key;
+                captureAllControlFields();
+                renderCurrentTab();
+                UiHelper.buzz(this, 8);
+            });
+            typeRow.addView(chip);
+            typeRow.addView(UiHelper.hSpacer(this, 8));
+        }
+        card.addView(typeRow);
+        card.addView(UiHelper.spacer(this, 12));
+
+        card.addView(formLabel("অ্যাকশন URL"));
+        annUrlIn = input("", c.annActionUrl, InputType.TYPE_TEXT_VARIATION_URI);
+        card.addView(annUrlIn);
+        card.addView(UiHelper.spacer(this, 10));
+
+        LinearLayout rePushRow = UiHelper.hBox(this);
+        rePushRow.setBackground(tm.round(tm.surface2, UiHelper.dp(this, 12)));
+        rePushRow.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 11), UiHelper.dp(this, 12), UiHelper.dp(this, 11));
+        TextView reBox = UiHelper.text(this, rePushOn ? "✓" : "", 12,
+            rePushOn ? Color.WHITE : tm.txt3, Fonts.bold(this));
+        reBox.setGravity(Gravity.CENTER);
+        reBox.setBackground(rePushOn
+            ? tm.round(tm.green, UiHelper.dp(this, 7))
+            : tm.roundBorder(Color.TRANSPARENT, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 7)));
+        rePushRow.addView(reBox, UiHelper.lp(UiHelper.dp(this, 24), UiHelper.dp(this, 24)));
+        rePushRow.addView(UiHelper.hSpacer(this, 10));
+        rePushRow.addView(UiHelper.text(this, "নতুন আইডি দিয়ে সবার ফোনে আবার দেখান", 12.5f, tm.txt, Fonts.semi(this)),
+            UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        rePushRow.setOnClickListener(v -> {
+            rePushOn = !rePushOn;
+            captureAllControlFields();
+            renderCurrentTab();
+            UiHelper.buzz(this, 8);
+        });
+        card.addView(rePushRow);
+        body.addView(card);
+
+        body.addView(UiKit.sectionTitle(this, tm, "প্রিভিউ"));
+        LinearLayout prev = UiKit.cardBox(this, tm, 14);
+        LinearLayout prow = UiHelper.hBox(this);
+        prow.addView(UiKit.iconTile(this, tm, "indigo", "bell", 19, 48));
+        prow.addView(UiHelper.hSpacer(this, 12));
+        LinearLayout pcol = UiHelper.vBox(this);
+        annPrevTitle = UiHelper.text(this, c.annTitle == null || c.annTitle.isEmpty() ? "ঘোষণা" : c.annTitle,
+            15.5f, tm.txt, Fonts.bold(this));
+        pcol.addView(annPrevTitle);
+        pcol.addView(UiHelper.spacer(this, 2));
+        annPrevMsg = UiHelper.text(this, c.annMessage == null ? "" : c.annMessage, 12, tm.txt2, Fonts.reg(this));
+        pcol.addView(annPrevMsg);
+        prow.addView(pcol, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        prev.addView(prow);
+        body.addView(prev);
+        body.addView(UiHelper.spacer(this, 14));
+
+        annTitleIn.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c2, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c2) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (annPrevTitle != null) {
+                    String v = s.toString().trim();
+                    annPrevTitle.setText(v.isEmpty() ? "ঘোষণা" : v);
+                }
+            }
+        });
+        annMsgIn.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c2, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c2) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (annPrevMsg != null) annPrevMsg.setText(s.toString().trim());
+            }
+        });
+
+        body.addView(publishBtnView());
+    }
+
+    private void renderMaintenancePage(LinearLayout body) {
+        AdminModels.AppConfig c = appConfig;
+        maintOn = c.maintActive;
+
+        body.addView(UiKit.screenHeader(this, tm, "মেইনটেন্যান্স মোড", "চালু করলে পুরো অ্যাপ আটকে যাবে"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        LinearLayout card = UiKit.cardBox(this, tm, 16);
+        TextView maintSub = UiHelper.text(this, maintOn ? "এখন চালু আছে" : "এখন বন্ধ আছে", 12, tm.txt2, Fonts.reg(this));
+        FrameLayout mnSw = UiKit.switchUi(this, tm, maintOn);
+        mnSw.setOnClickListener(v -> {
+            maintOn = !maintOn;
+            UiKit.setSwitchUi(mnSw, tm, maintOn);
+            maintSub.setText(maintOn ? "এখন চালু আছে" : "এখন বন্ধ আছে");
+            UiHelper.buzz(this, 8);
+        });
+        LinearLayout srow = UiHelper.hBox(this);
+        LinearLayout scol = UiHelper.vBox(this);
+        scol.addView(UiHelper.text(this, "মেইনটেন্যান্স চালু", 15, tm.txt, Fonts.bold(this)));
+        scol.addView(UiHelper.spacer(this, 2));
+        scol.addView(maintSub);
+        srow.addView(scol, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        srow.addView(mnSw);
+        card.addView(srow);
+        card.addView(UiHelper.spacer(this, 14));
+
+        card.addView(formLabel("শিরোনাম"));
+        mnTitleIn = input("", c.maintTitle, InputType.TYPE_CLASS_TEXT);
+        card.addView(mnTitleIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("বার্তা"));
+        mnMsgIn = input("", c.maintMessage, InputType.TYPE_CLASS_TEXT);
+        card.addView(mnMsgIn);
+        body.addView(card);
+        body.addView(UiHelper.spacer(this, 12));
+
+        LinearLayout warn = UiHelper.vBox(this);
+        warn.setBackground(tm.round(tm.tileAmberBg, UiHelper.dp(this, 18)));
+        warn.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 14), UiHelper.dp(this, 16), UiHelper.dp(this, 14));
+        warn.addView(UiHelper.text(this, "সতর্কতা", 14.5f, tm.tileAmberIcon, Fonts.bold(this)));
+        warn.addView(UiHelper.spacer(this, 3));
+        warn.addView(UiHelper.text(this, "স্টুডেন্টরা এই স্ক্রিন বন্ধ করতে পারবে না।", 12.5f, tm.txt, Fonts.reg(this)));
+        body.addView(warn);
+        body.addView(UiHelper.spacer(this, 14));
+
+        body.addView(publishBtnView());
+    }
+
+    private void renderUpdatePage(LinearLayout body) {
+        AdminModels.AppConfig c = appConfig;
+        forceOn = c.updateForce;
+
+        body.addView(UiKit.screenHeader(this, tm, "অ্যাপ আপডেট পুশ", "নতুন ভার্সনের তথ্য"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        LinearLayout card = UiKit.cardBox(this, tm, 16);
+        card.addView(formLabel("versionCode"));
+        upCodeIn = input("", String.valueOf(c.updateCode), InputType.TYPE_CLASS_NUMBER);
+        card.addView(upCodeIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("versionName"));
+        upNameIn = input("", c.updateName, InputType.TYPE_CLASS_TEXT);
+        card.addView(upNameIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("আপডেট মেসেজ"));
+        upMsgIn = input("", c.updateMessage, InputType.TYPE_CLASS_TEXT);
+        card.addView(upMsgIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("downloadUrl"));
+        upUrlIn = input("", c.updateUrl, InputType.TYPE_TEXT_VARIATION_URI);
+        card.addView(upUrlIn);
+        card.addView(UiHelper.spacer(this, 14));
+
+        FrameLayout fSw = UiKit.switchUi(this, tm, forceOn);
+        fSw.setOnClickListener(v -> {
+            forceOn = !forceOn;
+            UiKit.setSwitchUi(fSw, tm, forceOn);
+            UiHelper.buzz(this, 8);
+        });
+        card.addView(switchRow(tm, "Force Update", "চালু হলে dialog বন্ধ করা যাবে না", fSw));
+        body.addView(card);
+        body.addView(UiHelper.spacer(this, 14));
+
+        body.addView(publishBtnView());
+    }
+
+    private void renderBrandingPage(LinearLayout body) {
+        AdminModels.AppConfig c = appConfig;
+        body.addView(UiKit.screenHeader(this, tm, "ব্র্যান্ডিং", "অ্যাপের পরিচয়"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        LinearLayout card = UiKit.cardBox(this, tm, 16);
+        card.addView(formLabel("অ্যাপের নাম"));
+        brandNameIn = input("", c.appName, InputType.TYPE_CLASS_TEXT);
+        card.addView(brandNameIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("অথরের নাম"));
+        brandAuthIn = input("", c.authorName, InputType.TYPE_CLASS_TEXT);
+        card.addView(brandAuthIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("Tagline"));
+        brandTagIn = input("", c.tagline, InputType.TYPE_CLASS_TEXT);
+        card.addView(brandTagIn);
+        body.addView(card);
+        body.addView(UiHelper.spacer(this, 14));
+
+        body.addView(publishBtnView());
+    }
+
+    private LinearLayout featureSwitchCard(String title, String sub, boolean[] holder, java.util.function.Consumer<Boolean> onToggle) {
+        LinearLayout card = UiKit.cardBox(this, tm, 16);
+        FrameLayout sw = UiKit.switchUi(this, tm, holder[0]);
+        sw.setOnClickListener(v -> {
+            holder[0] = !holder[0];
+            UiKit.setSwitchUi(sw, tm, holder[0]);
+            if (onToggle != null) onToggle.accept(holder[0]);
+            UiHelper.buzz(this, 8);
+        });
+        card.addView(switchRow(tm, title, sub, sw));
+        return card;
+    }
+
+    private void renderFeaturesPage(LinearLayout body) {
+        AdminModels.AppConfig c = appConfig;
+        featRtOn = c.routineEnabled;
+        featTmOn = c.timerEnabled;
+        featClOn = c.cloudSyncEnabled;
+        featRtHolder[0] = featRtOn;
+        featTmHolder[0] = featTmOn;
+        featClHolder[0] = featClOn;
+
+        body.addView(UiKit.screenHeader(this, tm, "ফিচার ফ্ল্যাগ", "বন্ধ করলে সাথে সাথে কার্যকর"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        body.addView(featureSwitchCard("ক্লাস রুটিন", "রুটিন পেজ", featRtHolder, nv -> featRtOn = nv));
+        body.addView(UiHelper.spacer(this, 12));
+        body.addView(featureSwitchCard("টাইমার", "ফোকাস টাইমার", featTmHolder, nv -> featTmOn = nv));
+        body.addView(UiHelper.spacer(this, 12));
+        body.addView(featureSwitchCard("ক্লাউড সিঙ্ক", "অগ্রগতি সংরক্ষণ", featClHolder, nv -> featClOn = nv));
+        body.addView(UiHelper.spacer(this, 14));
+
+        body.addView(publishBtnView());
+    }
+
+    private void renderSupportPage(LinearLayout body) {
+        AdminModels.AppConfig c = appConfig;
+        if (c.support == null) c.support = new AdminModels.Support();
+        AdminModels.Support sup = c.support;
+        supOn = sup.enabled;
+
+        body.addView(UiKit.screenHeader(this, tm, "যোগাযোগ সাপোর্ট", "বন্ধ করলে অ্যাপের বাটন লুকাবে"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        LinearLayout card = UiKit.cardBox(this, tm, 16);
+        FrameLayout supSw = UiKit.switchUi(this, tm, supOn);
+        supSw.setOnClickListener(v -> {
+            supOn = !supOn;
+            UiKit.setSwitchUi(supSw, tm, supOn);
+            UiHelper.buzz(this, 8);
+        });
+        card.addView(switchRow(tm, "সাপোর্ট চালু", "Settings-এ বাটন দেখাবে", supSw));
+        card.addView(UiHelper.spacer(this, 14));
+
+        card.addView(formLabel("Hero kicker"));
+        supKickIn = input("", sup.heroKicker, InputType.TYPE_CLASS_TEXT);
+        card.addView(supKickIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("Hero title"));
+        supHTitleIn = input("", sup.heroTitle, InputType.TYPE_CLASS_TEXT);
+        card.addView(supHTitleIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("Hero subtitle"));
+        supHSubIn = input("", sup.heroSubtitle, InputType.TYPE_CLASS_TEXT);
+        card.addView(supHSubIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("Note title"));
+        supNoteTIn = input("", sup.noteTitle, InputType.TYPE_CLASS_TEXT);
+        card.addView(supNoteTIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("Note text"));
+        supNoteIn = input("", sup.noteText, InputType.TYPE_CLASS_TEXT);
+        card.addView(supNoteIn);
+        body.addView(card);
+
+        body.addView(UiKit.sectionTitle(this, tm, "Contact links"));
+
+        supLinkFields.clear();
+        if (sup.links != null) {
+            for (int i = 0; i < sup.links.size(); i++) {
+                final int idx = i;
+                final AdminModels.SupportLink l = sup.links.get(i);
+                LinearLayout lc = UiKit.cardBox(this, tm, 14);
+
+                FrameLayout lSw = UiKit.switchUi(this, tm, l.enabled);
+                lSw.setOnClickListener(v -> {
+                    l.enabled = !l.enabled;
+                    UiKit.setSwitchUi(lSw, tm, l.enabled);
+                    UiHelper.buzz(this, 8);
+                });
+                LinearLayout lhead = UiHelper.hBox(this);
+                LinearLayout lcol = UiHelper.vBox(this);
+                lcol.addView(UiHelper.text(this, l.title == null || l.title.isEmpty() ? l.id : l.title,
+                    15, tm.txt, Fonts.bold(this)));
+                lcol.addView(UiHelper.spacer(this, 2));
+                lcol.addView(UiHelper.text(this, "subtitle ও url", 12, tm.txt2, Fonts.reg(this)));
+                lhead.addView(lcol, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                lhead.addView(lSw);
+                lc.addView(lhead);
+                lc.addView(UiHelper.spacer(this, 12));
+
+                lc.addView(formLabel("Title"));
+                EditText tIn = input("", l.title, InputType.TYPE_CLASS_TEXT);
+                lc.addView(tIn);
+                lc.addView(UiHelper.spacer(this, 10));
+                lc.addView(formLabel("Subtitle"));
+                EditText sIn = input("", l.subtitle, InputType.TYPE_CLASS_TEXT);
+                lc.addView(sIn);
+                lc.addView(UiHelper.spacer(this, 10));
+                lc.addView(formLabel("URL"));
+                EditText uIn = input("", l.url, InputType.TYPE_TEXT_VARIATION_URI);
+                lc.addView(uIn);
+                lc.addView(UiHelper.spacer(this, 12));
+
+                TextView rmBtn = UiHelper.text(this, "লিংক সরান", 13.5f, tm.rose, Fonts.bold(this));
+                rmBtn.setGravity(Gravity.CENTER);
+                rmBtn.setBackground(tm.roundBorder(Color.TRANSPARENT,
+                    ThemeManager.withAlpha(tm.rose, 140), UiHelper.dp(this, 1), UiHelper.dp(this, 14)));
+                rmBtn.setClipToOutline(true);
+                UiKit.pressScale(rmBtn);
+                rmBtn.setOnClickListener(v -> {
+                    captureAllControlFields();
+                    if (idx >= 0 && idx < appConfig.support.links.size()) {
+                        appConfig.support.links.remove(idx);
+                    }
+                    toast("লিংক সরানো হয়েছে — পাবলিশ করুন");
+                    renderCurrentTab();
+                    UiHelper.buzz(this, 8);
+                });
+                lc.addView(rmBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 48)));
+                supLinkFields.add(new EditText[]{tIn, sIn, uIn});
+                body.addView(lc);
+                body.addView(UiHelper.spacer(this, 12));
+            }
+        }
+
+        LinearLayout addRow = UiKit.rowCard(this, tm, "indigo", "plus",
+            "নতুন লিংক যোগ করুন", "যেকোনো লিংক", null);
+        addRow.setOnClickListener(v -> {
+            captureAllControlFields();
+            AdminModels.SupportLink nl = new AdminModels.SupportLink();
+            nl.id = "link" + (System.currentTimeMillis() % 100000);
+            nl.title = "নতুন লিংক";
+            nl.subtitle = "";
+            nl.url = "";
+            nl.enabled = true;
+            if (appConfig.support.links == null) appConfig.support.links = new ArrayList<>();
+            appConfig.support.links.add(nl);
+            renderCurrentTab();
+            UiHelper.buzz(this, 8);
+        });
+        body.addView(addRow);
+        body.addView(UiHelper.spacer(this, 14));
+
+        body.addView(publishBtnView());
+    }
+
+    private void stopRoomPoll() {
+        if (roomPoll != null) roomHandler.removeCallbacks(roomPoll);
+    }
+
+    private void fetchRoomPeers() {
+        api.fetchStudyRoom(new AdminFirebaseApi.Callback<List<AdminModels.RoomPresence>>() {
+            @Override public void onSuccess(List<AdminModels.RoomPresence> peers) {
+                if (currentTab != 3 || controlMode != 7) return;
+                roomPeers.clear();
+                if (peers != null) roomPeers.addAll(peers);
+                paintRoomList();
+            }
+            @Override public void onError(String m) {}
+        });
+    }
+
+    private void renderRoomPage(LinearLayout body) {
+        body.addView(UiKit.screenHeader(this, tm, "স্টাডি রুম মডারেশন", "এখন লাইভ প্রেজেন্স"));
+        body.addView(UiHelper.spacer(this, 6));
+        roomSubTv = UiHelper.text(this, "", 12.5f, tm.txt2, Fonts.reg(this));
+        body.addView(roomSubTv);
+        body.addView(UiHelper.spacer(this, 12));
+
+        LinearLayout searchWrap = UiHelper.hBox(this);
+        searchWrap.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 99)));
+        searchWrap.setClipChildren(false);
+        searchWrap.setPadding(UiHelper.dp(this, 16), 0, UiHelper.dp(this, 12), 0);
+        searchWrap.addView(Icons.view(this, "magnifying-glass", 15, tm.txt3));
+        searchWrap.addView(UiHelper.hSpacer(this, 9));
+        roomSearchIn = new EditText(this);
+        roomSearchIn.setHint("বন্ধু কোড দিয়ে খুঁজুন");
+        roomSearchIn.setHintTextColor(tm.txt3);
+        roomSearchIn.setTextColor(tm.txt);
+        roomSearchIn.setTextSize(14f);
+        roomSearchIn.setTypeface(Fonts.reg(this));
+        roomSearchIn.setBackgroundColor(Color.TRANSPARENT);
+        roomSearchIn.setSingleLine(true);
+        roomSearchIn.setPadding(0, UiHelper.dp(this, 13), 0, UiHelper.dp(this, 13));
+        searchWrap.addView(roomSearchIn, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        body.addView(searchWrap);
+        body.addView(UiHelper.spacer(this, 14));
+
+        roomSearchIn.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                final int token = ++roomSearchToken;
+                final String q = s.toString().trim();
+                if (q.length() < 4) {
+                    roomCodeUid = "";
+                    paintRoomList();
+                    return;
+                }
+                roomHandler.postDelayed(() -> {
+                    if (token != roomSearchToken) return;
+                    api.lookupFriendCode(q, new AdminFirebaseApi.Callback<String>() {
+                        @Override public void onSuccess(String uid) {
+                            if (token != roomSearchToken) return;
+                            roomCodeUid = uid == null ? "" : uid;
+                            paintRoomList();
+                        }
+                        @Override public void onError(String m) {
+                            if (token != roomSearchToken) return;
+                            roomCodeUid = "";
+                            paintRoomList();
+                        }
+                    });
+                }, 600);
+            }
+        });
+
+        roomListBox = UiHelper.vBox(this);
+        roomListBox.setClipChildren(false);
+        body.addView(roomListBox);
+        paintRoomList();
+
+        body.addView(UiHelper.spacer(this, 4));
+        body.addView(UiHelper.text(this, "Kick করলে রুমের presence সরে যাবে।", 12, tm.txt2, Fonts.reg(this)));
+
+        stopRoomPoll();
+        roomPoll = new Runnable() {
+            @Override public void run() {
+                if (currentTab != 3 || controlMode != 7) return;
+                fetchRoomPeers();
+                roomHandler.postDelayed(this, 30000);
+            }
+        };
+        roomHandler.post(roomPoll);
+        fetchRoomPeers();
+    }
+
+    private void paintRoomList() {
+        if (roomListBox == null) return;
+        roomListBox.removeAllViews();
+        String q = roomSearchIn != null ? roomSearchIn.getText().toString().trim().toLowerCase() : "";
+        int shown = 0;
+        for (final AdminModels.RoomPresence pr : roomPeers) {
+            if (roomCodeUid != null && !roomCodeUid.isEmpty()) {
+                if (!pr.uid.equals(roomCodeUid)) continue;
+            } else if (q.length() >= 2 && !pr.name.toLowerCase().contains(q)) {
+                continue;
+            }
+            shown++;
+            long mins = pr.since > 0 ? Math.max(0, (System.currentTimeMillis() - pr.since) / 60000) : 0;
+            LinearLayout row = UiHelper.hBox(this);
+            row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 18)));
+            row.setClipToOutline(true);
+            row.setClipChildren(false);
+            int px = UiHelper.dp(this, 14);
+            row.setPadding(px, UiHelper.dp(this, 13), px, UiHelper.dp(this, 13));
+            row.addView(UiKit.iconTile(this, tm, "green", "user", 19, 48));
+            row.addView(UiHelper.hSpacer(this, 12));
+            LinearLayout col = UiHelper.vBox(this);
+            col.addView(UiHelper.text(this, pr.name, 15.5f, tm.txt, Fonts.bold(this)));
+            col.addView(UiHelper.spacer(this, 2));
+            col.addView(UiHelper.text(this, AdminModels.bn(mins) + " মিনিট ধরে", 12, tm.txt2, Fonts.reg(this)));
+            row.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            TextView kick = UiHelper.text(this, "Kick", 14.5f, tm.rose, Fonts.bold(this));
+            kick.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+            kick.setOnClickListener(v -> {
+                UiHelper.buzz(this, 8);
+                new AlertDialog.Builder(this)
+                    .setTitle("Kick করুন")
+                    .setMessage(pr.name + "-কে স্টাডি রুম থেকে সরাতে চান?")
+                    .setPositiveButton("Kick", (dlg, w) -> api.deletePresence(pr.uid, new AdminFirebaseApi.Callback<Boolean>() {
+                        @Override public void onSuccess(Boolean ok) {
+                            roomPeers.remove(pr);
+                            paintRoomList();
+                            toast("রুম থেকে সরানো হয়েছে");
+                        }
+                        @Override public void onError(String m) { toast(m); }
+                    })).setNegativeButton("বাতিল", null).show();
+            });
+            row.addView(kick);
+            roomListBox.addView(row);
+            roomListBox.addView(UiHelper.spacer(this, 12));
+        }
+        if (shown == 0) {
+            String msg;
+            if (roomCodeUid != null && !roomCodeUid.isEmpty()) {
+                AdminModels.UserRecord found = null;
+                for (AdminModels.UserRecord u : users) if (u.uid.equals(roomCodeUid)) { found = u; break; }
+                msg = found != null ? found.fullName + " এখন রুমে নেই।" : "এই কোডের শিক্ষার্থী এখন রুমে নেই।";
+            } else {
+                msg = "এখন রুমে কেউ নেই।";
+            }
+            LinearLayout emp = UiKit.cardBox(this, tm, 16);
+            emp.addView(UiHelper.text(this, msg, 13, tm.txt2, Fonts.reg(this)));
+            roomListBox.addView(emp);
+            roomListBox.addView(UiHelper.spacer(this, 12));
+        }
+        UiKit.applyEnterAnimations(roomListBox);
+        if (roomSubTv != null) {
+            int studying = 0;
+            for (AdminModels.RoomPresence pr : roomPeers) {
+                if ("studying".equals(pr.state)) studying++;
+            }
+            roomSubTv.setText(studying > 0
+                ? "এখন " + AdminModels.bn(studying) + " জন পড়ছে"
+                : "এখন কেউ পড়ছে না");
+        }
+    }
+
+    private void renderAdminsPage(LinearLayout body) {
+        body.addView(UiKit.screenHeader(this, tm, "অ্যাডমিন অ্যাকাউন্ট", "নিজের তথ্য ও অন্য অ্যাডমিন"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        LinearLayout own = UiKit.cardBox(this, tm, 16);
+        own.addView(formLabel("আমার ইমেইল"));
+        EditText ownEmailIn = input("", api.getSessionEmail(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        own.addView(ownEmailIn);
+        own.addView(UiHelper.spacer(this, 12));
+        own.addView(formLabel("নতুন পাসওয়ার্ড"));
+        EditText ownPassIn = input("", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        own.addView(ownPassIn);
+        own.addView(UiHelper.spacer(this, 14));
+        LinearLayout updBtn = UiKit.amberButton(this, tm, "আপডেট করুন");
+        updBtn.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            AdminModels.AdminAccount self = null;
+            for (AdminModels.AdminAccount a : admins) {
+                if (a.key.equals(api.getSessionKey())) { self = a; break; }
+            }
+            if (self == null) { toast("অ্যাডমিন তালিকা লোড হয়নি — একটু পরে আবার চেষ্টা করুন"); return; }
+            String email = ownEmailIn.getText().toString().trim().toLowerCase();
+            String pass = ownPassIn.getText().toString();
+            if (email.isEmpty() || !email.contains("@")) { toast("সঠিক ইমেইল লিখুন"); return; }
+            if (!pass.isEmpty() && pass.length() < 6) { toast("কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন"); return; }
+            AdminModels.AdminAccount acc = new AdminModels.AdminAccount();
+            acc.key = AdminModels.sanitizeKey(email);
+            acc.name = self.name;
+            acc.email = email;
+            acc.role = self.role;
+            acc.createdAt = self.createdAt;
+            acc.passwordHash = !pass.isEmpty() ? AdminFirebaseApi.sha256(pass) : self.passwordHash;
+            api.upsertAdmin(acc, self.key, new AdminFirebaseApi.Callback<Boolean>() {
+                @Override public void onSuccess(Boolean ok) { toast("অ্যাডমিন তথ্য আপডেট হয়েছে!"); refreshCloudData(); }
                 @Override public void onError(String m) { toast(m); }
             });
         });
-        body.addView(saveAll, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-    }
+        own.addView(updBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
+        body.addView(own);
 
-    // =========================================================================
-    // TAB 4: CURRICULUM MANAGER + MULTI-ADMIN ACCOUNTS
-    // =========================================================================
-    private void renderCurriculumAndAdmins(LinearLayout body) {
-        // ---------- SECTION A: ADMIN ACCOUNTS ----------
-        LinearLayout admCard = UiHelper.card(this, tm, 14);
-        admCard.addView(UiHelper.text(this, "অ্যাডমিন অ্যাকাউন্ট ও অ্যাক্সেস", 14.5f, tm.txt, Fonts.bold(this)));
-        admCard.addView(UiHelper.text(this, "নিজের ইমেইল/পাসওয়ার্ড আপডেট করুন অথবা নতুন অ্যাডমিন যুক্ত করুন।", 11.2f, tm.txt2, Fonts.reg(this)));
-        admCard.addView(UiHelper.spacer(this, 10));
+        body.addView(UiKit.sectionTitle(this, tm, "অন্য অ্যাডমিন"));
 
-        for (AdminModels.AdminAccount a : admins) {
+        boolean anyOther = false;
+        for (final AdminModels.AdminAccount a : admins) {
+            if (a.key.equals(api.getSessionKey())) continue;
+            anyOther = true;
             LinearLayout row = UiHelper.hBox(this);
-            row.setBackground(tm.round(tm.surface2, UiHelper.dp(this, 10)));
-            row.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 9), UiHelper.dp(this, 6), UiHelper.dp(this, 9));
-            row.addView(Icons.view(this, "user-shield", 14, "super".equals(a.role) ? tm.amber : tm.brand));
-            row.addView(UiHelper.hSpacer(this, 9));
-            LinearLayout inf = UiHelper.vBox(this);
-            inf.addView(UiHelper.text(this, a.name + (a.key.equals(api.getSessionKey()) ? " (আপনি)" : ""), 12.5f, tm.txt, Fonts.bold(this)));
-            inf.addView(UiHelper.text(this, a.email, 11, tm.txt2, Fonts.reg(this)));
-            row.addView(inf, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-
-            TextView ed = Icons.view(this, "pencil", 12, tm.brand);
-            ed.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 8), UiHelper.dp(this, 8), UiHelper.dp(this, 8));
-            ed.setOnClickListener(v -> showAdminDialog(a));
-            row.addView(ed);
-
-            if (admins.size() > 1 && !a.key.equals(api.getSessionKey())) {
-                TextView dl = Icons.view(this, "trash", 12, tm.rose);
-                dl.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 8), UiHelper.dp(this, 8), UiHelper.dp(this, 8));
-                dl.setOnClickListener(v -> new AlertDialog.Builder(this)
+            row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 18)));
+            row.setClipToOutline(true);
+            row.setClipChildren(false);
+            int px = UiHelper.dp(this, 14);
+            row.setPadding(px, UiHelper.dp(this, 13), px, UiHelper.dp(this, 13));
+            row.addView(UiKit.iconTile(this, tm, "indigo", "shield-halved", 19, 48));
+            row.addView(UiHelper.hSpacer(this, 12));
+            LinearLayout col = UiHelper.vBox(this);
+            col.addView(UiHelper.text(this, a.email, 15.5f, tm.txt, Fonts.bold(this)));
+            col.addView(UiHelper.spacer(this, 2));
+            col.addView(UiHelper.text(this, (a.name == null || a.name.isEmpty()) ? "অ্যাডমিন" : a.name,
+                12, tm.txt2, Fonts.reg(this)));
+            row.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            if (admins.size() > 1) {
+                TextView rm = UiHelper.text(this, "সরান", 14, tm.rose, Fonts.bold(this));
+                rm.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+                rm.setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setTitle("অ্যাডমিন সরান")
                     .setMessage(a.email + " কে অ্যাডমিন তালিকা থেকে সরাতে চান?")
                     .setPositiveButton("সরান", (dlg, w) -> api.deleteAdmin(a.key, new AdminFirebaseApi.Callback<Boolean>() {
                         @Override public void onSuccess(Boolean ok) { toast("অ্যাডমিন সরানো হয়েছে"); refreshCloudData(); }
                         @Override public void onError(String m) { toast(m); }
                     })).setNegativeButton("বাতিল", null).show());
-                row.addView(dl);
+                row.addView(rm);
             }
-            admCard.addView(row);
-            admCard.addView(UiHelper.spacer(this, 7));
+            row.setOnClickListener(v -> showAdminDialog(a));
+            body.addView(row);
+            body.addView(UiHelper.spacer(this, 12));
+        }
+        if (!anyOther) {
+            LinearLayout emp = UiKit.cardBox(this, tm, 16);
+            emp.addView(UiHelper.text(this, "এখনো অন্য কোনো অ্যাডমিন নেই।", 13, tm.txt2, Fonts.reg(this)));
+            body.addView(emp);
+            body.addView(UiHelper.spacer(this, 12));
         }
 
-        LinearLayout aBtns = UiHelper.hBox(this);
-        aBtns.addView(actionBtn("plus", "নতুন অ্যাডমিন", Color.WHITE, tm.brand, tm.brand, () -> showAdminDialog(null)),
-            UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        aBtns.addView(UiHelper.hSpacer(this, 8));
-        aBtns.addView(actionBtn("arrow-right-from-bracket", "লগআউট", tm.rose, ThemeManager.withAlpha(tm.rose, 20), tm.rose, () -> {
-            api.logout(); showLoginScreen();
-        }), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        admCard.addView(aBtns);
-        body.addView(admCard);
-        body.addView(UiHelper.spacer(this, 14));
-
-        // ---------- SECTION B: CURRICULUM MANAGER ----------
-        LinearLayout cCard = UiHelper.card(this, tm, 14);
-        cCard.addView(UiHelper.text(this, "সিলেবাস ও অধ্যায় এডিটর (Live Cloud)", 14.5f, tm.txt, Fonts.bold(this)));
-        JSONArray subjects = curriculumJson != null ? curriculumJson.optJSONArray("subjects") : null;
-        int sCount = subjects != null ? subjects.length() : 0;
-        int chCount = 0;
-        if (subjects != null) {
-            for (int i = 0; i < subjects.length(); i++) {
-                JSONArray ca = subjects.optJSONObject(i).optJSONArray("chapters");
-                if (ca != null) chCount += ca.length();
-            }
-        }
-        cCard.addView(UiHelper.text(this,
-            "মোট " + AdminModels.bn(sCount) + "টি বিষয় • " + AdminModels.bn(chCount) + "টি অধ্যায় • ভার্সন v" + AdminModels.bn(appConfig.curriculumVersion),
-            11.5f, tm.brand, Fonts.bold(this)));
-        cCard.addView(UiHelper.spacer(this, 9));
-
-        LinearLayout pubBtn = actionBtn("cloud-arrow-up", "নতুন সিলেবাস ক্লাউডে পাবলিশ করুন", Color.WHITE, tm.brand, tm.brand, () -> {
-            if (curriculumJson == null) return;
-            int nextVer = appConfig.curriculumVersion + 1;
-            api.publishCurriculum(curriculumJson, nextVer, new AdminFirebaseApi.Callback<Boolean>() {
-                @Override public void onSuccess(Boolean ok) {
-                    appConfig.curriculumVersion = nextVer;
-                    toast("🎉 সিলেবাস v" + AdminModels.bn(nextVer) + " সব ইউজারের জন্য প্রকাশিত!");
-                    renderCurrentTab();
-                }
+        LinearLayout addCard = UiKit.cardBox(this, tm, 16);
+        addCard.addView(formLabel("নতুন অ্যাডমিনের ইমেইল"));
+        EditText newEmIn = input("", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        addCard.addView(newEmIn);
+        addCard.addView(UiHelper.spacer(this, 12));
+        addCard.addView(formLabel("নতুন পাসওয়ার্ড"));
+        EditText newPwIn = input("", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        addCard.addView(newPwIn);
+        addCard.addView(UiHelper.spacer(this, 14));
+        LinearLayout addBtn = UiKit.amberButton(this, tm, "অ্যাডমিন যোগ করুন");
+        addBtn.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            String email = newEmIn.getText().toString().trim().toLowerCase();
+            String pass = newPwIn.getText().toString();
+            if (email.isEmpty() || !email.contains("@")) { toast("সঠিক ইমেইল লিখুন"); return; }
+            if (pass.length() < 6) { toast("কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন"); return; }
+            AdminModels.AdminAccount acc = new AdminModels.AdminAccount();
+            acc.key = AdminModels.sanitizeKey(email);
+            acc.name = email.substring(0, email.indexOf('@'));
+            acc.email = email;
+            acc.role = "admin";
+            acc.createdAt = System.currentTimeMillis();
+            acc.passwordHash = AdminFirebaseApi.sha256(pass);
+            api.upsertAdmin(acc, null, new AdminFirebaseApi.Callback<Boolean>() {
+                @Override public void onSuccess(Boolean ok) { toast("অ্যাডমিন যোগ করা হয়েছে!"); refreshCloudData(); }
                 @Override public void onError(String m) { toast(m); }
             });
         });
-        cCard.addView(pubBtn);
-        cCard.addView(UiHelper.spacer(this, 10));
+        addCard.addView(addBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
+        body.addView(addCard);
+        body.addView(UiHelper.spacer(this, 12));
 
-        // Add New Subject button
-        cCard.addView(actionBtn("plus", "নতুন বিষয় যোগ করুন", tm.brand, tm.brandSoft, tm.brand, this::showAddSubjectDialog));
-        cCard.addView(UiHelper.spacer(this, 10));
+        LinearLayout logoutRow = UiKit.rowCard(this, tm, "rose", "arrow-right-from-bracket",
+            "লগআউট", "অ্যাডমিন প্যানেল থেকে বের হন", "chevron");
+        logoutRow.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            captureAllControlFields();
+            stopRoomPoll();
+            api.logout();
+            showLoginScreen();
+        });
+        body.addView(logoutRow);
+    }
 
-        EditText cSearch = input("বিষয় খুঁজুন...", currQuery, InputType.TYPE_CLASS_TEXT);
-        cCard.addView(cSearch);
-        cCard.addView(UiHelper.spacer(this, 8));
+    // =========================================================================
+    // CONTENT TAB: syllabus publish + global default routine
+    // =========================================================================
+    private boolean currGroupMatches(JSONObject s) {
+        String g = s.optString("group", "");
+        String id = s.optString("id", "");
+        if ("common".equals(g)) return true;
+        if ("science".equals(currGroup)) return "science".equals(g) || id.startsWith("bio");
+        if ("business".equals(currGroup)) return "business".equals(g) || id.startsWith("econ");
+        if ("humanities".equals(currGroup)) return "humanities".equals(g) || "religion".equals(g);
+        return true;
+    }
+
+    private String toLatinDigits(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '০' && c <= '৯') sb.append((char) ('0' + (c - '০')));
+            else sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private void renderSyllabusPage(LinearLayout body) {
+        body.addView(UiKit.screenHeader(this, tm, "সিলেবাস পাবলিশ", "বিষয় ও অধ্যায় সম্পাদনা"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        LinearLayout chips = UiHelper.hBox(this);
+        String[][] gDefs = {{"science", "বিজ্ঞান"}, {"business", "ব্যবসায়"}, {"humanities", "মানবিক"}};
+        for (String[] gd : gDefs) {
+            final String gk = gd[0];
+            TextView ch = UiKit.chip(this, tm, gd[1], gk.equals(currGroup));
+            ch.setOnClickListener(v -> { currGroup = gk; UiHelper.buzz(this, 8); renderCurrentTab(); });
+            chips.addView(ch);
+            chips.addView(UiHelper.hSpacer(this, 8));
+        }
+        body.addView(chips);
+        body.addView(UiHelper.spacer(this, 14));
+
+        JSONArray subjects = curriculumJson != null ? curriculumJson.optJSONArray("subjects") : null;
+
+        LinearLayout searchWrap = UiHelper.hBox(this);
+        searchWrap.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 99)));
+        searchWrap.setClipChildren(false);
+        searchWrap.setPadding(UiHelper.dp(this, 16), 0, UiHelper.dp(this, 12), 0);
+        searchWrap.addView(Icons.view(this, "magnifying-glass", 15, tm.txt3));
+        searchWrap.addView(UiHelper.hSpacer(this, 9));
+        EditText cSearch = new EditText(this);
+        cSearch.setHint("বিষয় খুঁজুন");
+        cSearch.setHintTextColor(tm.txt3);
+        cSearch.setTextColor(tm.txt);
+        cSearch.setTextSize(14f);
+        cSearch.setTypeface(Fonts.reg(this));
+        cSearch.setBackgroundColor(Color.TRANSPARENT);
+        cSearch.setSingleLine(true);
+        cSearch.setPadding(0, UiHelper.dp(this, 13), 0, UiHelper.dp(this, 13));
+        if (currQuery != null && !currQuery.isEmpty()) cSearch.setText(currQuery);
+        searchWrap.addView(cSearch, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        body.addView(searchWrap);
+        body.addView(UiHelper.spacer(this, 14));
 
         LinearLayout subListBox = UiHelper.vBox(this);
-        cCard.addView(subListBox);
-        body.addView(cCard);
+        subListBox.setClipChildren(false);
+        body.addView(subListBox);
 
         Runnable paintSubs = () -> {
             subListBox.removeAllViews();
@@ -926,26 +1735,64 @@ public class MainActivity extends Activity {
             String q = currQuery.trim().toLowerCase();
             int shown = 0;
             for (int i = 0; i < subjects.length() && shown < 25; i++) {
-                JSONObject s = subjects.optJSONObject(i);
+                final int idx = i;
+                final JSONObject s = subjects.optJSONObject(i);
                 if (s == null) continue;
+                if (!currGroupMatches(s)) continue;
                 String sname = s.optString("subject", "");
                 if (!q.isEmpty() && !sname.toLowerCase().contains(q)) continue;
                 shown++;
                 JSONArray chs = s.optJSONArray("chapters");
                 LinearLayout row = UiHelper.hBox(this);
-                row.setBackground(tm.round(tm.surface2, UiHelper.dp(this, 10)));
-                row.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 9), UiHelper.dp(this, 10), UiHelper.dp(this, 9));
+                row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 18)));
+                row.setClipToOutline(true);
+                row.setClipChildren(false);
+                int px = UiHelper.dp(this, 14);
+                row.setPadding(px, UiHelper.dp(this, 13), px, UiHelper.dp(this, 13));
+                row.addView(UiKit.iconTile(this, tm, "indigo", "book-open", 19, 48));
+                row.addView(UiHelper.hSpacer(this, 12));
                 LinearLayout inf = UiHelper.vBox(this);
-                inf.addView(UiHelper.text(this, sname, 12.2f, tm.txt, Fonts.bold(this)));
-                inf.addView(UiHelper.text(this, AdminModels.bn(chs != null ? chs.length() : 0) + "টি অধ্যায় • " + s.optString("group", ""), 10.5f, tm.txt2, Fonts.reg(this)));
+                inf.addView(UiHelper.text(this, sname, 15.5f, tm.txt, Fonts.bold(this)));
+                inf.addView(UiHelper.spacer(this, 2));
+                inf.addView(UiHelper.text(this,
+                    AdminModels.bn(chs != null ? chs.length() : 0) + "টি অধ্যায়",
+                    12, tm.txt2, Fonts.reg(this)));
                 row.addView(inf, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-                row.addView(Icons.view(this, "pencil", 12, tm.brand));
+
+                TextView ed = Icons.view(this, "pencil", 15, tm.txt);
+                ed.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10));
+                ed.setOnClickListener(v -> showEditSubjectChapters(s));
+                row.addView(ed);
+
+                TextView del = Icons.view(this, "trash", 15, tm.txt);
+                del.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 4), UiHelper.dp(this, 10));
+                del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("বিষয় সরান")
+                    .setMessage(s.optString("subject", "") + " ও এর সব অধ্যায় সরাতে চান? পাবলিশ করার পর স্টুডেন্টরা এটি আর দেখবে না।")
+                    .setPositiveButton("সরান", (dlg, w) -> {
+                        try {
+                            subjects.remove(idx);
+                        } catch (Exception ignored) {}
+                        toast("বিষয় সরানো হয়েছে — পাবলিশ চাপুন");
+                        renderCurrentTab();
+                        UiHelper.buzz(this, 8);
+                    }).setNegativeButton("বাতিল", null).show());
+                row.addView(del);
+
+                UiKit.pressScale(row);
                 row.setOnClickListener(v -> showEditSubjectChapters(s));
                 subListBox.addView(row);
-                subListBox.addView(UiHelper.spacer(this, 6));
+                subListBox.addView(UiHelper.spacer(this, 12));
+            }
+            if (shown == 0) {
+                LinearLayout emp = UiKit.cardBox(this, tm, 16);
+                emp.addView(UiHelper.text(this, "কোনো বিষয় পাওয়া যায়নি।", 13, tm.txt2, Fonts.reg(this)));
+                subListBox.addView(emp);
+                subListBox.addView(UiHelper.spacer(this, 12));
             }
             if (q.isEmpty() && subjects.length() > 25) {
-                subListBox.addView(UiHelper.text(this, "আরও বিষয় দেখতে উপরে নাম লিখে খুঁজুন।", 10.8f, tm.txt3, Fonts.reg(this)));
+                subListBox.addView(UiHelper.text(this, "আরও বিষয় দেখতে উপরে নাম লিখে খুঁজুন।", 11.5f, tm.txt3, Fonts.reg(this)));
+                subListBox.addView(UiHelper.spacer(this, 12));
             }
         };
         cSearch.addTextChangedListener(new TextWatcher() {
@@ -954,6 +1801,230 @@ public class MainActivity extends Activity {
             @Override public void afterTextChanged(Editable s) { currQuery = s.toString(); paintSubs.run(); }
         });
         paintSubs.run();
+        body.addView(UiHelper.spacer(this, 2));
+
+        LinearLayout addRow = UiKit.rowCard(this, tm, "indigo", "plus",
+            "নতুন বিষয় বা অধ্যায়", "যোগ করুন", null);
+        addRow.setOnClickListener(v -> { UiHelper.buzz(this, 8); showAddSubjectDialog(); });
+        body.addView(addRow);
+        body.addView(UiHelper.spacer(this, 12));
+
+        LinearLayout routineEntry = UiKit.rowCard(this, tm, "indigo", "calendar-day",
+            "গ্লোবাল রুটিন", "ডিফল্ট ক্লাস রুটিন সম্পাদনা", "chevron");
+        routineEntry.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            contentMode = 1;
+            renderCurrentTab();
+        });
+        body.addView(routineEntry);
+        body.addView(UiHelper.spacer(this, 12));
+
+        // Publish card
+        int nextVer = appConfig.curriculumVersion + 1;
+        LinearLayout pubCard = UiKit.cardBox(this, tm, 16);
+        pubCard.addView(formLabel("পরের ভার্সন"));
+        EditText verIn = input("", AdminModels.bn(nextVer), InputType.TYPE_CLASS_TEXT);
+        pubCard.addView(verIn);
+        pubCard.addView(UiHelper.spacer(this, 10));
+        pubCard.addView(UiHelper.text(this,
+            "পাবলিশ করলে স্টুডেন্টদের অ্যাপ অটো-ডাউনলোড করে popup দেখাবে।",
+            12.5f, tm.txt2, Fonts.reg(this)));
+        pubCard.addView(UiHelper.spacer(this, 14));
+        LinearLayout pubBtn = UiKit.amberButtonIcon(this, tm, "নতুন সিলেবাস পাবলিশ করুন", "cloud-arrow-up");
+        pubBtn.setOnClickListener(v -> {
+            if (curriculumJson == null) { toast("সিলেবাস লোড হয়নি"); return; }
+            int ver = nextVer;
+            try {
+                String parsed = toLatinDigits(verIn.getText().toString().trim());
+                int p2 = Integer.parseInt(parsed.replaceAll("[^0-9]", ""));
+                if (p2 > 0) ver = p2;
+            } catch (Exception ignored) {}
+            final int fVer = ver;
+            api.publishCurriculum(curriculumJson, fVer, new AdminFirebaseApi.Callback<Boolean>() {
+                @Override public void onSuccess(Boolean ok) {
+                    appConfig.curriculumVersion = fVer;
+                    toast("🎉 সিলেবাস v" + AdminModels.bn(fVer) + " সব ইউজারের জন্য প্রকাশিত!");
+                    renderCurrentTab();
+                }
+                @Override public void onError(String m) { toast(m); }
+            });
+            UiHelper.buzz(this, 10);
+        });
+        pubCard.addView(pubBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
+        body.addView(pubCard);
+    }
+
+    private AdminModels.RoutineData workingRoutine() {
+        if (appConfig.defaultRoutine == null) {
+            AdminModels.RoutineData rd = new AdminModels.RoutineData();
+            rd.title = "গ্লোবাল ডিফল্ট রুটিন";
+            rd.isCustom = false;
+            appConfig.defaultRoutine = rd;
+        }
+        return appConfig.defaultRoutine;
+    }
+
+    private void renderRoutinePage(LinearLayout body) {
+        AdminModels.RoutineData rd = workingRoutine();
+        String[] dayShort = {"রবি", "সোম", "মঙ্গল", "বুধ", "বৃহঃ", "শুক্র", "শনি"};
+
+        body.addView(UiKit.screenHeader(this, tm, "গ্লোবাল রুটিন", "অন্য রুটিন না থাকলে এটি দেখাবে"));
+        body.addView(UiHelper.spacer(this, 14));
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.setClipChildren(false);
+        LinearLayout dayNav = UiHelper.hBox(this);
+        for (int i = 0; i < 7; i++) {
+            final int day = i;
+            TextView ch = UiKit.chip(this, tm, dayShort[i], day == routineDay);
+            ch.setOnClickListener(v -> { routineDay = day; UiHelper.buzz(this, 8); renderCurrentTab(); });
+            dayNav.addView(ch);
+            if (i < 6) dayNav.addView(UiHelper.hSpacer(this, 8));
+        }
+        hsv.addView(dayNav);
+        body.addView(hsv);
+        body.addView(UiHelper.spacer(this, 14));
+
+        List<AdminModels.RoutineItem> items = rd.days.get(routineDay);
+        if (items == null) items = new ArrayList<>();
+        if (items.isEmpty()) {
+            LinearLayout emp = UiKit.cardBox(this, tm, 16);
+            emp.addView(UiHelper.text(this, "এই দিনে কোনো ক্লাস নেই। নিচে থেকে ক্লাস যোগ করুন।",
+                13, tm.txt2, Fonts.reg(this)));
+            body.addView(emp);
+            body.addView(UiHelper.spacer(this, 12));
+        }
+        for (int i = 0; i < items.size(); i++) {
+            final int idx = i;
+            final AdminModels.RoutineItem it = items.get(i);
+            if (it.isBreak) {
+                LinearLayout brk = UiHelper.hBox(this);
+                brk.setGravity(Gravity.CENTER);
+                brk.setBackground(tm.round(tm.tileAmberBg, UiHelper.dp(this, 14)));
+                brk.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 11), UiHelper.dp(this, 12), UiHelper.dp(this, 11));
+                brk.addView(Icons.view(this, "mug-saucer", 13, tm.tileAmberIcon));
+                brk.addView(UiHelper.hSpacer(this, 7));
+                brk.addView(UiHelper.text(this, "টিফিন বিরতি (" + it.time + ")", 12.5f, tm.tileAmberIcon, Fonts.bold(this)));
+                UiKit.pressScale(brk);
+                brk.setOnClickListener(v -> showPeriodDialog(routineDay, idx));
+                body.addView(brk);
+            } else {
+                LinearLayout row = UiHelper.hBox(this);
+                row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 18)));
+                row.setClipToOutline(true);
+                row.setClipChildren(false);
+                int px = UiHelper.dp(this, 14);
+                row.setPadding(px, UiHelper.dp(this, 13), px, UiHelper.dp(this, 13));
+                row.addView(UiKit.iconTile(this, tm, "indigo", "clock", 19, 48));
+                row.addView(UiHelper.hSpacer(this, 12));
+                LinearLayout col = UiHelper.vBox(this);
+                col.addView(UiHelper.text(this, it.subject == null ? "" : it.subject, 15.5f, tm.txt, Fonts.bold(this)));
+                col.addView(UiHelper.spacer(this, 2));
+                col.addView(UiHelper.text(this, it.time == null ? "" : it.time, 12, tm.txt2, Fonts.reg(this)));
+                row.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                TextView ed = Icons.view(this, "pencil", 15, tm.txt);
+                ed.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 4), UiHelper.dp(this, 10));
+                ed.setOnClickListener(v -> showPeriodDialog(routineDay, idx));
+                row.addView(ed);
+                UiKit.pressScale(row);
+                row.setOnClickListener(v -> showPeriodDialog(routineDay, idx));
+                body.addView(row);
+            }
+            body.addView(UiHelper.spacer(this, 12));
+        }
+
+        LinearLayout addRow = UiKit.rowCard(this, tm, "indigo", "plus",
+            "ক্লাস যোগ করুন", "এই দিনের জন্য", null);
+        addRow.setOnClickListener(v -> { UiHelper.buzz(this, 8); showPeriodDialog(routineDay, -1); });
+        body.addView(addRow);
+        body.addView(UiHelper.spacer(this, 12));
+
+        TextView resetBtn = UiHelper.text(this, "রুটিন রিসেট করুন", 14.5f, tm.rose, Fonts.bold(this));
+        resetBtn.setGravity(Gravity.CENTER);
+        resetBtn.setBackground(tm.roundBorder(Color.TRANSPARENT,
+            ThemeManager.withAlpha(tm.rose, 140), UiHelper.dp(this, 1), UiHelper.dp(this, 16)));
+        resetBtn.setClipToOutline(true);
+        UiKit.pressScale(resetBtn);
+        resetBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("রুটিন রিসেট করুন")
+            .setMessage("গ্লোবাল ডিফল্ট রুটিন সরিয়ে দেওয়া হবে। পাবলিশ করার পর স্টুডেন্টরা ডাইনামিক/বিল্ট-ইন রুটিন দেখবে।")
+            .setPositiveButton("রিসেট করুন", (dlg, w) -> {
+                appConfig.defaultRoutine = null;
+                toast("রুটিন রিসেট হয়েছে — পাবলিশ করুন");
+                renderCurrentTab();
+                UiHelper.buzz(this, 8);
+            }).setNegativeButton("বাতিল", null).show());
+        body.addView(resetBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
+        body.addView(UiHelper.spacer(this, 10));
+
+        body.addView(UiHelper.text(this,
+            "অগ্রাধিকার: স্টুডেন্টের কাস্টম, তারপর বিষয় অনুযায়ী, শেষে এই ডিফল্ট।",
+            12.5f, tm.txt2, Fonts.reg(this)));
+        body.addView(UiHelper.spacer(this, 14));
+
+        body.addView(publishBtnView());
+    }
+
+    private void showPeriodDialog(int day, int index) {
+        AdminModels.RoutineData rd = workingRoutine();
+        List<AdminModels.RoutineItem> items0 = rd.days.get(day);
+        if (items0 == null) {
+            items0 = new ArrayList<>();
+            rd.days.put(day, items0);
+        }
+        final List<AdminModels.RoutineItem> items = items0;
+        boolean existing = index >= 0 && index < items.size();
+        AdminModels.RoutineItem cur = existing ? items.get(index) : null;
+
+        LinearLayout f = UiHelper.vBox(this);
+        int fp = UiHelper.dp(this, 16);
+        f.setPadding(fp, fp, fp, UiHelper.dp(this, 6));
+        f.addView(formLabel("সময়"));
+        EditText timeIn = input("যেমন: ৯.০০–৯.৪৫", cur != null ? cur.time : "", InputType.TYPE_CLASS_TEXT);
+        f.addView(timeIn);
+        f.addView(UiHelper.spacer(this, 10));
+        f.addView(formLabel("বিষয়"));
+        EditText subjIn = input("বিষয়ের নাম", cur != null ? cur.subject : "", InputType.TYPE_CLASS_TEXT);
+        f.addView(subjIn);
+        f.addView(UiHelper.spacer(this, 10));
+        f.addView(formLabel("শিক্ষক"));
+        EditText teachIn = input("শিক্ষকের নাম (ঐচ্ছিক)", cur != null ? cur.teacher : "", InputType.TYPE_CLASS_TEXT);
+        f.addView(teachIn);
+        f.addView(UiHelper.spacer(this, 8));
+        CheckBox breakBox = new CheckBox(this);
+        breakBox.setText("টিফিন বিরতি");
+        breakBox.setTextColor(tm.txt);
+        breakBox.setChecked(cur != null && cur.isBreak);
+        f.addView(breakBox);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+            .setTitle(existing ? "ক্লাস সম্পাদনা" : "নতুন ক্লাস")
+            .setView(f)
+            .setPositiveButton("সেভ করুন", (dlg, w) -> {
+                String time = timeIn.getText().toString().trim();
+                String subj = subjIn.getText().toString().trim();
+                String teach = teachIn.getText().toString().trim();
+                if (time.isEmpty()) { toast("সময় লিখুন"); return; }
+                if (!breakBox.isChecked() && subj.isEmpty()) { toast("বিষয় লিখুন"); return; }
+                AdminModels.RoutineItem it = new AdminModels.RoutineItem(
+                    time, breakBox.isChecked() ? "বিরতি" : subj,
+                    teach.isEmpty() ? "—" : teach, breakBox.isChecked());
+                if (existing) items.set(index, it);
+                else items.add(it);
+                rd.isCustom = false;
+                toast("সেভ হয়েছে — পাবলিশ চাপুন");
+                renderCurrentTab();
+            })
+            .setNegativeButton("বাতিল", null);
+        if (existing) {
+            b.setNeutralButton("মুছে ফেলুন", (dlg, w) -> {
+                items.remove(index);
+                toast("ক্লাস সরানো হয়েছে — পাবলিশ চাপুন");
+                renderCurrentTab();
+            });
+        }
+        b.show();
     }
 
     private void showAdminDialog(AdminModels.AdminAccount existing) {
@@ -1074,21 +2145,48 @@ public class MainActivity extends Activity {
             }).show();
     }
 
+    @Override
+    public void onBackPressed() {
+        if (currentTab == 1 && userMode == 1) {
+            userMode = 0;
+            detailUser = null;
+            renderCurrentTab();
+            return;
+        }
+        if (currentTab == 2 && contentMode == 1) {
+            contentMode = 0;
+            renderCurrentTab();
+            return;
+        }
+        if (currentTab == 3 && controlMode != 0) {
+            captureAllControlFields();
+            stopRoomPoll();
+            controlMode = 0;
+            renderCurrentTab();
+            return;
+        }
+        if (currentTab != 0) {
+            captureAllControlFields();
+            stopRoomPoll();
+            currentTab = 0;
+            userMode = 0;
+            contentMode = 0;
+            controlMode = 0;
+            paintChrome();
+            renderCurrentTab();
+            return;
+        }
+        if (System.currentTimeMillis() - lastBackMs < 2000) {
+            super.onBackPressed();
+        } else {
+            lastBackMs = System.currentTimeMillis();
+            toast("অ্যাপ বন্ধ করতে আবার ব্যাক চাপুন");
+        }
+    }
+
     // =========================================================================
     // UI HELPERS
     // =========================================================================
-    private LinearLayout kpi(String icon, String lbl, String val, int col) {
-        LinearLayout c = UiHelper.card(this, tm, 13);
-        LinearLayout t = UiHelper.hBox(this);
-        t.addView(Icons.view(this, icon, 11.5f, col));
-        t.addView(UiHelper.hSpacer(this, 6));
-        t.addView(UiHelper.text(this, lbl, 11.2f, tm.txt2, Fonts.med(this)));
-        c.addView(t);
-        c.addView(UiHelper.spacer(this, 4));
-        c.addView(UiHelper.text(this, val, 17.5f, col, Fonts.bold(this)));
-        return c;
-    }
-
     private LinearLayout actionBtn(String icon, String lbl, int fg, int bg, int border, Runnable onClick) {
         LinearLayout b = UiHelper.hBox(this);
         b.setGravity(Gravity.CENTER);
@@ -1119,7 +2217,7 @@ public class MainActivity extends Activity {
         et.setTextColor(tm.txt); et.setTextSize(12.8f);
         et.setTypeface(Fonts.reg(this)); et.setIncludeFontPadding(true);
         et.setSingleLine(true); et.setInputType(type);
-        et.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
+        et.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 12)));
         et.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
         return et;
     }

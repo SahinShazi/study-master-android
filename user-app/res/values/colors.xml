@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="dark_bg">#FF111514</color>
-    <color name="dark_bg2">#FF171C1A</color>
-    <color name="dark_brand">#FF5FC5A4</color>
-    <color name="light_bg">#FFEEF2EF</color>
-    <color name="light_bg2">#FFF9FBFA</color>
-    <color name="light_brand">#FF14765D</color>
+    <color name="dark_bg">#FF141736</color>
+    <color name="dark_bg2">#FF21254F</color>
+    <color name="dark_brand">#FFA78BFA</color>
+    <color name="light_bg">#FFF5F6FB</color>
+    <color name="light_bg2">#FFF6F7FC</color>
+    <color name="light_brand">#FF2B3FE0</color>
 </resources>

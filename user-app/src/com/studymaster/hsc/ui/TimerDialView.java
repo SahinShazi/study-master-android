@@ -4,47 +4,67 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.SweepGradient;
+import android.animation.ValueAnimator;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
+/** Thick solid ring dial (mockup): blue in light theme, violet in dark. */
 public class TimerDialView extends View {
-    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint discPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF oval = new RectF();
     private float ratio = 1f;
     private boolean running = false;
-    private int trackColor = Color.parseColor("#27302c");
-    private int brandColor = Color.parseColor("#5fc5a4");
-    private int blueColor = Color.parseColor("#72a5ff");
-    private int lastSize = 0;
+    private ValueAnimator anim;
+    private int discColor = Color.WHITE;
+    private int trackColor = Color.parseColor("#E7E9F2");
+    private int ringColor = Color.parseColor("#2B3FE0");
+    private boolean dark = false;
 
     public TimerDialView(Context ctx) {
         super(ctx);
-        float stroke = UiHelper.dp(ctx, 8.5f);
+        float stroke = UiHelper.dp(ctx, 17);
         trackPaint.setStyle(Paint.Style.STROKE);
         trackPaint.setStrokeWidth(stroke);
+        trackPaint.setColor(trackColor);
         fillPaint.setStyle(Paint.Style.STROKE);
         fillPaint.setStrokeWidth(stroke);
         fillPaint.setStrokeCap(Paint.Cap.ROUND);
+        fillPaint.setColor(ringColor);
+        discPaint.setStyle(Paint.Style.FILL);
+        discPaint.setColor(discColor);
     }
 
     public void applyTheme(ThemeManager tm) {
-        trackColor = tm.surface2;
-        brandColor = tm.brand;
-        blueColor = tm.blue;
+        dark = tm.isDark;
+        trackColor = tm.dialTrack;
+        ringColor = tm.dialRing;
+        discColor = tm.dialBg;
         trackPaint.setColor(trackColor);
-        lastSize = 0;
+        fillPaint.setColor(ringColor);
+        discPaint.setColor(discColor);
         invalidate();
     }
 
     public void setProgress(float r, boolean isRunning) {
-        this.ratio = Math.max(0f, Math.min(1f, r));
+        float target = Math.max(0f, Math.min(1f, r));
         this.running = isRunning;
-        invalidate();
+        if (anim != null) anim.cancel();
+        if (Math.abs(target - ratio) < 0.0005f) {
+            ratio = target;
+            invalidate();
+            return;
+        }
+        anim = ValueAnimator.ofFloat(ratio, target);
+        anim.setDuration(320);
+        anim.setInterpolator(new DecelerateInterpolator());
+        anim.addUpdateListener(a -> {
+            ratio = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        anim.start();
     }
 
     @Override
@@ -55,24 +75,17 @@ public class TimerDialView extends View {
         if (size <= 0) return;
 
         float cx = w / 2f, cy = h / 2f;
-        if (size != lastSize) {
-            lastSize = size;
-            SweepGradient sg = new SweepGradient(cx, cy,
-                new int[] { brandColor, blueColor, brandColor },
-                new float[] { 0f, 0.55f, 1f });
-            fillPaint.setShader(sg);
-            RadialGradient rg = new RadialGradient(cx, cy, size * 0.48f,
-                new int[] { ThemeManager.withAlpha(brandColor, 72), Color.TRANSPARENT },
-                new float[] { 0.4f, 1f }, Shader.TileMode.CLAMP);
-            glowPaint.setShader(rg);
+        float stroke = fillPaint.getStrokeWidth();
+        float pad = UiHelper.dp(getContext(), 10);
+        float radius = size / 2f - pad;
+
+        // Disc inside the ring (white in light theme, transparent in dark)
+        if (!dark) {
+            discPaint.setColor(discColor);
+            canvas.drawCircle(cx, cy, radius - stroke / 2f + 1f, discPaint);
         }
 
-        if (running) {
-            canvas.drawCircle(cx, cy, size * 0.48f, glowPaint);
-        }
-
-        float pad = UiHelper.dp(getContext(), 16);
-        oval.set(cx - size / 2f + pad, cy - size / 2f + pad, cx + size / 2f - pad, cy + size / 2f - pad);
+        oval.set(cx - radius, cy - radius, cx + radius, cy + radius);
         trackPaint.setColor(trackColor);
         canvas.drawOval(oval, trackPaint);
 

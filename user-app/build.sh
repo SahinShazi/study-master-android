@@ -69,14 +69,22 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=Study Master Native, OU=HSC, O=StudyMaster, L=Dhaka, S=Dhaka, C=BD"
 fi
 
-echo "[6/6] Signing APK with apksigner..."
+echo "[6/6] Aligning APK with zipalign..."
+ALIGNED_APK="$BUILD_DIR/unsigned.apk"
+if python3 "$PROJ_DIR/zipalign.py" "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/aligned.apk" 2>/dev/null; then
+  ALIGNED_APK="$BUILD_DIR/aligned.apk"
+else
+  echo "  zipalign.py failed, signing unaligned APK"
+fi
+
+echo "[+] Signing APK with apksigner..."
 apksigner sign \
   --ks "$KEYSTORE" \
   --ks-pass "pass:$USER_KEYSTORE_PASS" \
   --key-pass "pass:$USER_KEYSTORE_PASS" \
   --ks-key-alias "$USER_KEY_ALIAS" \
   --out "$OUT_APK" \
-  "$BUILD_DIR/unsigned.apk"
+  "$ALIGNED_APK"
 
 apksigner verify --verbose "$OUT_APK"
 rm -rf "$BUILD_DIR"

@@ -134,10 +134,12 @@ public class RoutineManager {
 
     private final Context ctx;
     private final SharedPreferences prefs;
+    private final StorageManager storage;
 
     public RoutineManager(Context ctx) {
         this.ctx = ctx.getApplicationContext();
         this.prefs = this.ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.storage = new StorageManager(this.ctx);
     }
 
     public boolean wasPrompted(String uid) {
@@ -207,11 +209,82 @@ public class RoutineManager {
     }
 
     /**
-     * Returns the effective routine for the given user (Custom -> Admin Default -> Built-in Default).
+     * Dynamic routine generated from the student's selected subjects/group:
+     * 6 classes/day (Sun–Thu), rotating through the selected subject list.
+     * Teachers are reused from existing routine data when the subject matches.
+     */
+    public CustomMeta dynamicRoutineFor(String uid) {
+        try {
+            AppState st = storage.loadState(uid);
+            if (st == null) st = storage.loadState(null);
+            AcademicProfile ap = (st != null && st.academic != null)
+                ? st.academic : AcademicProfile.defaultHsc(storage.getOptionalSubject());
+            List<SyllabusData.Subject> subjects =
+                CurriculumRepository.getSelectedSubjects(ap, storage.getOptionalSubject());
+            if (subjects == null || subjects.isEmpty()) return null;
+
+            CustomMeta m = new CustomMeta();
+            String cls = CurriculumRepository.getClassBnName(ap.classLevel);
+            String grp = CurriculumRepository.classHasGroups(ap.classLevel)
+                ? CurriculumRepository.getGroupLabel(ap.group) : "";
+            m.title = grp.isEmpty() ? cls : cls + " • " + grp;
+            m.subtitle = "আমার সাবজেক্ট অনুযায়ী তৈরি";
+            m.room = "";
+            m.timeRange = "৯:০০ – ১:৫০";
+            m.isCustom = false;
+
+            String[] times = {"৯.০০–৯.৪৫", "৯.৪৫–১০.৩০", "১০.৩০–১১.১৫",
+                              "১১.৩৫–১২.২০", "১২.২০–১.০৫", "১.০৫–১.৫০"};
+            int n = subjects.size();
+            for (int day = 0; day < 5; day++) { // Sun–Thu; Fri/Sat weekly off
+                List<SyllabusData.RoutineItem> items = new ArrayList<>();
+                int start = (day * 3) % n;
+                for (int p = 0; p < 6; p++) {
+                    SyllabusData.Subject sub = subjects.get((start + p) % n);
+                    items.add(new SyllabusData.RoutineItem(
+                        times[p], sub.subject, teacherFor(sub.subject), false));
+                    if (p == 2) {
+                        items.add(new SyllabusData.RoutineItem("১১.১৫–১১.৩৫", "বিরতি", "—", true));
+                    }
+                }
+                m.days.put(day, items);
+            }
+            return m;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String teacherFor(String subjectName) {
+        try {
+            CustomMeta[] sources = new CustomMeta[] { loadAdminDefault(), builtInDefault() };
+            for (CustomMeta src : sources) {
+                if (src == null) continue;
+                for (List<SyllabusData.RoutineItem> list : src.days.values()) {
+                    if (list == null) continue;
+                    for (SyllabusData.RoutineItem it : list) {
+                        if (it.isBreak || it.teacher == null || it.teacher.trim().isEmpty()
+                            || "—".equals(it.teacher.trim())) continue;
+                        String key = it.subject == null ? "" : it.subject.replaceAll("-.*$", "").trim();
+                        if (!key.isEmpty() && (subjectName.startsWith(key) || key.startsWith(subjectName))) {
+                            return it.teacher;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "—";
+    }
+
+    /**
+     * Returns the effective routine for the given user
+     * (Custom -> Dynamic from selected subjects -> Admin Default -> Built-in Default).
      */
     public CustomMeta getEffectiveRoutine(String uid) {
         CustomMeta user = loadUserRoutine(uid);
         if (user != null && user.isCustom && user.hasAnyClass()) return user;
+        CustomMeta dynamic = dynamicRoutineFor(uid);
+        if (dynamic != null && dynamic.hasAnyClass()) return dynamic;
         CustomMeta admin = loadAdminDefault();
         if (admin != null && admin.hasAnyClass()) return admin;
         return builtInDefault();

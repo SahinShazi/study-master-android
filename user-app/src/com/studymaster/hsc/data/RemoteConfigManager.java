@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -30,7 +31,11 @@ import java.util.concurrent.Executors;
  *   "appUpdate":    { "latestVersionCode": 6, "latestVersionName": "2.2.0", "message": "...", "downloadUrl": "", "forceUpdate": false },
  *   "branding":     { "appName": "Study Master", "authorName": "শাহিন শাজী", "tagline": "..." },
  *   "featureFlags": { "routineEnabled": true, "timerEnabled": true, "cloudSyncEnabled": true },
- *   "curriculum":   { "version": 1, "jsonUrl": "" }
+ *   "curriculum":   { "version": 1, "jsonUrl": "" },
+ *   "support":      { "enabled": true, "heroKicker": "...", "heroTitle": "...", "heroSubtitle": "...",
+ *                    "noteTitle": "...", "noteText": "...",
+ *                    "links": [ { "id": "telegram", "title": "টেলিগ্রাম", "subtitle": "@name",
+ *                                 "url": "https://t.me/name", "icon": "paper-plane", "kind": "indigo", "enabled": true } ] }
  * }
  */
 public class RemoteConfigManager {
@@ -57,6 +62,23 @@ public class RemoteConfigManager {
         public boolean forceUpdate = false;
     }
 
+    /** One contact/support link row (admin-controlled via /app_config/support/links). */
+    public static class SupportLink {
+        public String id = "", title = "", subtitle = "", url = "", icon = "", kind = "";
+        public boolean enabled = true;
+    }
+
+    /** Help & support screen content (admin-controlled via /app_config/support). */
+    public static class Support {
+        public boolean enabled = true;
+        public String heroKicker = "কোনো সমস্যা বা পরামর্শ?";
+        public String heroTitle = "আমাদের সাথে কথা বলুন";
+        public String heroSubtitle = "যে মাধ্যমটি সহজ, সেটিতেই লিখুন";
+        public String noteTitle = "লেখার সময় জানান";
+        public String noteText = "কোন পেজে সমস্যা হচ্ছে, কী করছিলেন, আর সম্ভব হলে একটি স্ক্রিনশট দিন।";
+        public java.util.List<SupportLink> links = new java.util.ArrayList<>();
+    }
+
     public static class Config {
         public Announcement announcement = new Announcement();
         public Maintenance maintenance = new Maintenance();
@@ -69,6 +91,7 @@ public class RemoteConfigManager {
         public boolean cloudSyncEnabled = true;
         public int curriculumVersion = 1;
         public String curriculumJsonUrl = "";
+        public Support support = new Support();
     }
 
     public interface Callback {
@@ -189,12 +212,53 @@ public class RemoteConfigManager {
             cfg.timerEnabled = ff.optBoolean("timerEnabled", true);
             cfg.cloudSyncEnabled = ff.optBoolean("cloudSyncEnabled", true);
         }
+        JSONObject sup = o.optJSONObject("support");
+        if (sup != null) {
+            cfg.support.enabled = sup.optBoolean("enabled", true);
+            cfg.support.heroKicker = sup.optString("heroKicker", cfg.support.heroKicker);
+            cfg.support.heroTitle = sup.optString("heroTitle", cfg.support.heroTitle);
+            cfg.support.heroSubtitle = sup.optString("heroSubtitle", cfg.support.heroSubtitle);
+            cfg.support.noteTitle = sup.optString("noteTitle", cfg.support.noteTitle);
+            cfg.support.noteText = sup.optString("noteText", cfg.support.noteText);
+            java.util.List<SupportLink> links = new java.util.ArrayList<>();
+            Object rawLinks = sup.opt("links");
+            if (rawLinks instanceof JSONArray) {
+                JSONArray arr = (JSONArray) rawLinks;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject lo = arr.optJSONObject(i);
+                    if (lo == null) continue;
+                    links.add(parseSupportLink(lo.optString("id", "link" + i), lo));
+                }
+            } else if (rawLinks instanceof JSONObject) {
+                JSONObject map = (JSONObject) rawLinks;
+                java.util.Iterator<String> keys = map.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    JSONObject lo = map.optJSONObject(key);
+                    if (lo == null) continue;
+                    links.add(parseSupportLink(key, lo));
+                }
+            }
+            cfg.support.links = links;
+        }
         JSONObject cu = o.optJSONObject("curriculum");
         if (cu != null) {
             cfg.curriculumVersion = cu.optInt("version", 1);
             cfg.curriculumJsonUrl = cu.optString("jsonUrl", "");
         }
         return cfg;
+    }
+
+    private SupportLink parseSupportLink(String id, JSONObject lo) {
+        SupportLink l = new SupportLink();
+        l.id = id;
+        l.title = lo.optString("title", "");
+        l.subtitle = lo.optString("subtitle", "");
+        l.url = lo.optString("url", "");
+        l.icon = lo.optString("icon", "");
+        l.kind = lo.optString("kind", "");
+        l.enabled = lo.optBoolean("enabled", true);
+        return l;
     }
 
     private String httpGet(String urlStr) throws Exception {

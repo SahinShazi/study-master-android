@@ -200,6 +200,28 @@ public final class AdminModels {
         }
     }
 
+    /** One contact/support link row (mirrors user-app /app_config/support). */
+    public static class SupportLink {
+        public String id = "", title = "", subtitle = "", url = "", icon = "", kind = "";
+        public boolean enabled = true;
+    }
+
+    public static class Support {
+        public boolean enabled = true;
+        public String heroKicker = "কোনো সমস্যা বা পরামর্শ?";
+        public String heroTitle = "আমাদের সাথে কথা বলুন";
+        public String heroSubtitle = "যে মাধ্যমটি সহজ, সেটিতেই লিখুন";
+        public String noteTitle = "লেখার সময় জানান";
+        public String noteText = "কোন পেজে সমস্যা হচ্ছে, কী করছিলেন, আর সম্ভব হলে একটি স্ক্রিনশট দিন।";
+        public java.util.List<SupportLink> links = new java.util.ArrayList<>();
+    }
+
+    /** Live study-room presence entry (/study_room/{uid}). */
+    public static class RoomPresence {
+        public String uid = "", name = "", subject = "", chapter = "", state = "";
+        public long since = 0, updatedAt = 0;
+    }
+
     public static class AppConfig {
         public boolean annActive = false;
         public String annId = "ann_1";
@@ -212,8 +234,8 @@ public final class AdminModels {
         public String maintTitle = "রক্ষণাবেক্ষণ চলছে";
         public String maintMessage = "অ্যাপটি আপডেট করা হচ্ছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।";
 
-        public int updateCode = 7;
-        public String updateName = "2.3.0";
+        public int updateCode = 9;
+        public String updateName = "2.5.0";
         public String updateMessage = "";
         public String updateUrl = "";
         public boolean updateForce = false;
@@ -229,6 +251,7 @@ public final class AdminModels {
         public int curriculumVersion = 1;
         public String curriculumJsonUrl = "";
         public RoutineData defaultRoutine = null;
+        public Support support = new Support();
 
         public JSONObject toJson() throws JSONException {
             JSONObject root = new JSONObject();
@@ -273,12 +296,48 @@ public final class AdminModels {
             cu.put("jsonUrl", curriculumJsonUrl);
             root.put("curriculum", cu);
 
+            JSONObject sup = new JSONObject();
+            sup.put("enabled", support != null && support.enabled);
+            sup.put("heroKicker", support == null || support.heroKicker == null ? "" : support.heroKicker);
+            sup.put("heroTitle", support == null || support.heroTitle == null ? "" : support.heroTitle);
+            sup.put("heroSubtitle", support == null || support.heroSubtitle == null ? "" : support.heroSubtitle);
+            sup.put("noteTitle", support == null || support.noteTitle == null ? "" : support.noteTitle);
+            sup.put("noteText", support == null || support.noteText == null ? "" : support.noteText);
+            JSONArray sarr = new JSONArray();
+            if (support != null && support.links != null) {
+                for (SupportLink l : support.links) {
+                    JSONObject lo = new JSONObject();
+                    lo.put("id", l.id == null ? "" : l.id);
+                    lo.put("title", l.title == null ? "" : l.title);
+                    lo.put("subtitle", l.subtitle == null ? "" : l.subtitle);
+                    lo.put("url", l.url == null ? "" : l.url);
+                    lo.put("icon", l.icon == null ? "" : l.icon);
+                    lo.put("kind", l.kind == null ? "" : l.kind);
+                    lo.put("enabled", l.enabled);
+                    sarr.put(lo);
+                }
+            }
+            sup.put("links", sarr);
+            root.put("support", sup);
+
             if (defaultRoutine != null && defaultRoutine.hasAnyClass()) {
                 root.put("defaultRoutine", defaultRoutine.toJson());
             } else {
                 root.put("defaultRoutine", JSONObject.NULL);
             }
             return root;
+        }
+
+        private static SupportLink parseSupportLink(String id, JSONObject lo) {
+            SupportLink l = new SupportLink();
+            l.id = id;
+            l.title = lo.optString("title", "");
+            l.subtitle = lo.optString("subtitle", "");
+            l.url = lo.optString("url", "");
+            l.icon = lo.optString("icon", "");
+            l.kind = lo.optString("kind", "");
+            l.enabled = lo.optBoolean("enabled", true);
+            return l;
         }
 
         public static AppConfig fromJson(JSONObject o) {
@@ -323,6 +382,33 @@ public final class AdminModels {
             if (cu != null) {
                 c.curriculumVersion = cu.optInt("version", 1);
                 c.curriculumJsonUrl = cu.optString("jsonUrl", "");
+            }
+            JSONObject supo = o.optJSONObject("support");
+            if (supo != null) {
+                c.support.enabled = supo.optBoolean("enabled", true);
+                c.support.heroKicker = supo.optString("heroKicker", c.support.heroKicker);
+                c.support.heroTitle = supo.optString("heroTitle", c.support.heroTitle);
+                c.support.heroSubtitle = supo.optString("heroSubtitle", c.support.heroSubtitle);
+                c.support.noteTitle = supo.optString("noteTitle", c.support.noteTitle);
+                c.support.noteText = supo.optString("noteText", c.support.noteText);
+                java.util.List<SupportLink> links = new java.util.ArrayList<>();
+                Object rawLinks = supo.opt("links");
+                if (rawLinks instanceof JSONArray) {
+                    JSONArray arr = (JSONArray) rawLinks;
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject lo = arr.optJSONObject(i);
+                        if (lo != null) links.add(parseSupportLink(lo.optString("id", "link" + i), lo));
+                    }
+                } else if (rawLinks instanceof JSONObject) {
+                    JSONObject map = (JSONObject) rawLinks;
+                    java.util.Iterator<String> keys = map.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        JSONObject lo = map.optJSONObject(key);
+                        if (lo != null) links.add(parseSupportLink(key, lo));
+                    }
+                }
+                c.support.links = links;
             }
             JSONObject dr = o.optJSONObject("defaultRoutine");
             if (dr != null && dr.has("days")) {

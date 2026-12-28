@@ -10,7 +10,8 @@ import android.graphics.Shader;
 import android.view.View;
 
 /**
- * Crisp DPI-independent custom Canvas illustrations for the 4 Welcome slides.
+ * Canvas illustrations for the redesigned welcome slides, drawn in the
+ * app's indigo / amber / green palette (light + dark aware via ThemeManager).
  */
 public class WelcomeArtView extends View {
     private final int slideIndex;
@@ -30,174 +31,178 @@ public class WelcomeArtView extends View {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
         float cx = w / 2f, cy = h / 2f;
-        float r = Math.min(w, h) * 0.44f;
+        float r = Math.min(w, h) * 0.46f;
 
-        // Soft glowing circle backdrop
+        // Soft halo backdrop in brand indigo
         p.setStyle(Paint.Style.FILL);
         p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-            ThemeManager.withAlpha(tm.brand, 60), ThemeManager.withAlpha(tm.blue, 30), Shader.TileMode.CLAMP));
+            ThemeManager.withAlpha(tm.heroStart, 70), ThemeManager.withAlpha(tm.heroEnd, 26), Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r, p);
         p.setShader(null);
 
-        // Orbit ring
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(dp(1.5f));
-        p.setColor(ThemeManager.withAlpha(tm.brand, 100));
-        c.drawCircle(cx, cy, r * 0.86f, p);
+        p.setColor(ThemeManager.withAlpha(tm.brand, 110));
+        c.drawCircle(cx, cy, r * 0.88f, p);
 
-        if (slideIndex == 0) {
-            drawHeroSlide(c, cx, cy, r);
-        } else if (slideIndex == 1) {
-            drawFeaturesSlide(c, cx, cy, r);
-        } else if (slideIndex == 2) {
-            drawGuideSlide(c, cx, cy, r);
-        } else {
-            drawAuthorSlide(c, cx, cy, r);
-        }
+        if (slideIndex == 0) drawHeroSlide(c, cx, cy, r);
+        else if (slideIndex == 1) drawFeaturesSlide(c, cx, cy, r);
+        else if (slideIndex == 2) drawGuideSlide(c, cx, cy, r);
+        else drawAuthorSlide(c, cx, cy, r);
     }
 
-    private void drawHeroSlide(Canvas c, float cx, float cy, float r) {
-        // Stylized floating progress card + book emblem
+    private void purpleCard(Canvas c, float cx, float cy, float wdt, float hgt) {
         p.setStyle(Paint.Style.FILL);
-        p.setColor(tm.surface);
-        rf.set(cx - r * 0.68f, cy - r * 0.50f, cx + r * 0.68f, cy + r * 0.50f);
-        c.drawRoundRect(rf, dp(16), dp(16), p);
-
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(dp(1.5f));
-        p.setColor(tm.line);
-        c.drawRoundRect(rf, dp(16), dp(16), p);
-
-        // Mini progress ring inside card
-        float rcX = cx - r * 0.28f;
-        p.setStrokeWidth(dp(6));
-        p.setColor(tm.surface2);
-        c.drawCircle(rcX, cy, r * 0.24f, p);
-
-        p.setColor(tm.brand);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        rf.set(rcX - r * 0.24f, cy - r * 0.24f, rcX + r * 0.24f, cy + r * 0.24f);
-        c.drawArc(rf, -90, 260, false, p);
-
-        // Mock bars right side
-        p.setStyle(Paint.Style.FILL);
-        float bx = cx + r * 0.08f;
-        float bw = r * 0.46f;
-        int[] cols = { tm.brand, tm.blue, tm.amber };
-        float[] ratios = { 0.85f, 0.62f, 0.45f };
-        for (int i = 0; i < 3; i++) {
-            float by = cy - r * 0.22f + i * r * 0.20f;
-            p.setColor(tm.surface2);
-            rf.set(bx, by, bx + bw, by + dp(7));
-            c.drawRoundRect(rf, dp(4), dp(4), p);
-            p.setColor(cols[i]);
-            rf.set(bx, by, bx + bw * ratios[i], by + dp(7));
-            c.drawRoundRect(rf, dp(4), dp(4), p);
-        }
-
-        // Floating accent sparkles
-        p.setColor(tm.amber);
-        c.drawCircle(cx + r * 0.62f, cy - r * 0.62f, dp(5), p);
-        p.setColor(tm.brand);
-        c.drawCircle(cx - r * 0.66f, cy + r * 0.56f, dp(4), p);
-        p.setColor(tm.violet);
-        c.drawCircle(cx - r * 0.58f, cy - r * 0.56f, dp(3.5f), p);
-    }
-
-    private void drawFeaturesSlide(Canvas c, float cx, float cy, float r) {
-        // 3 stacked mini feature bars + weekly chart
-        p.setStyle(Paint.Style.FILL);
-        float[] barH = { 0.35f, 0.58f, 0.44f, 0.82f, 0.66f, 0.92f, 0.52f };
-        float cardW = r * 1.24f, cardH = r * 0.92f;
-        rf.set(cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2);
-        p.setColor(tm.surface);
-        c.drawRoundRect(rf, dp(16), dp(16), p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(dp(1.5f));
-        p.setColor(tm.line);
-        c.drawRoundRect(rf, dp(16), dp(16), p);
-
-        p.setStyle(Paint.Style.FILL);
-        float innerW = cardW - dp(28);
-        float step = innerW / 7f;
-        float baseY = cy + cardH * 0.32f;
-        float maxH = cardH * 0.56f;
-        for (int i = 0; i < 7; i++) {
-            float x = cx - innerW / 2 + i * step + step * 0.2f;
-            float bw = step * 0.6f;
-            float bh = maxH * barH[i];
-            p.setShader(new LinearGradient(0, baseY - bh, 0, baseY, tm.brand, tm.blue, Shader.TileMode.CLAMP));
-            rf.set(x, baseY - bh, x + bw, baseY);
-            c.drawRoundRect(rf, dp(5), dp(5), p);
-        }
+        p.setShader(new LinearGradient(cx - wdt / 2, cy - hgt / 2, cx + wdt / 2, cy + hgt / 2,
+            tm.heroStart, tm.heroEnd, Shader.TileMode.CLAMP));
+        rf.set(cx - wdt / 2, cy - hgt / 2, cx + wdt / 2, cy + hgt / 2);
+        c.drawRoundRect(rf, dp(18), dp(18), p);
         p.setShader(null);
     }
 
-    private void drawGuideSlide(Canvas c, float cx, float cy, float r) {
-        // Stylized checklist steps card
-        float cardW = r * 1.18f, cardH = r * 1.06f;
+    private void roundBar(Canvas c, float x, float y, float wdt, float hgt, int color) {
         p.setStyle(Paint.Style.FILL);
-        rf.set(cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2);
+        p.setColor(color);
+        rf.set(x, y, x + wdt, y + hgt);
+        c.drawRoundRect(rf, hgt / 2f, hgt / 2f, p);
+    }
+
+    private void drawHeroSlide(Canvas c, float cx, float cy, float r) {
+        // Purple hero card with green ring + amber button (app home, mini)
+        purpleCard(c, cx, cy, r * 1.5f, r * 1.12f);
+
+        // White text lines
+        roundBar(c, cx - r * 0.58f, cy - r * 0.38f, r * 0.52f, dp(7), Color.argb(190, 255, 255, 255));
+        roundBar(c, cx - r * 0.58f, cy - r * 0.20f, r * 0.78f, dp(9), Color.WHITE);
+
+        // Green progress ring (left) + bars (right)
+        float rcX = cx - r * 0.34f, rcY = cy + r * 0.05f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp(6));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(Color.argb(90, 255, 255, 255));
+        c.drawCircle(rcX, rcY, r * 0.20f, p);
+        p.setColor(tm.green);
+        rf.set(rcX - r * 0.20f, rcY - r * 0.20f, rcX + r * 0.20f, rcY + r * 0.20f);
+        c.drawArc(rf, -90, 280, false, p);
+        p.setStrokeCap(Paint.Cap.BUTT);
+
+        roundBar(c, cx + r * 0.02f, cy - r * 0.08f, r * 0.52f, dp(7), Color.argb(120, 255, 255, 255));
+        roundBar(c, cx + r * 0.02f, cy + r * 0.05f, r * 0.40f, dp(7), tm.green);
+        roundBar(c, cx + r * 0.02f, cy + r * 0.18f, r * 0.46f, dp(7), Color.argb(120, 255, 255, 255));
+
+        // Amber CTA pill
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(0, cy + r * 0.30f, 0, cy + r * 0.52f,
+            tm.btnAmber1, tm.btnAmber2, Shader.TileMode.CLAMP));
+        rf.set(cx - r * 0.58f, cy + r * 0.30f, cx + r * 0.58f, cy + r * 0.52f);
+        c.drawRoundRect(rf, dp(10), dp(10), p);
+        p.setShader(null);
+
+        // Sparkles
+        p.setColor(tm.btnAmber2);
+        c.drawCircle(cx + r * 0.78f, cy - r * 0.52f, dp(5), p);
+        p.setColor(tm.tileGreenIcon);
+        c.drawCircle(cx - r * 0.82f, cy + r * 0.44f, dp(4), p);
+        p.setColor(Color.WHITE);
+        c.drawCircle(cx + r * 0.66f, cy + r * 0.58f, dp(3.5f), p);
+    }
+
+    private void drawFeaturesSlide(Canvas c, float cx, float cy, float r) {
+        // Three stacked feature rows inside a white card
+        float cardW = r * 1.42f, cardH = r * 1.08f;
+        p.setStyle(Paint.Style.FILL);
         p.setColor(tm.surface);
-        c.drawRoundRect(rf, dp(16), dp(16), p);
+        rf.set(cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2);
+        c.drawRoundRect(rf, dp(18), dp(18), p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(dp(1.5f));
         p.setColor(tm.line);
-        c.drawRoundRect(rf, dp(16), dp(16), p);
+        c.drawRoundRect(rf, dp(18), dp(18), p);
 
-        boolean[] checked = { true, true, true, false };
-        for (int i = 0; i < 4; i++) {
-            float y = cy - cardH * 0.30f + i * cardH * 0.21f;
-            float bx = cx - cardW * 0.36f;
+        int[] tiles = {tm.tileGreenBg, tm.tileIndigoBg, tm.tileAmberBg};
+        int[] icons = {tm.tileGreenIcon, tm.tileIndigoIcon, tm.tileAmberIcon};
+        for (int i = 0; i < 3; i++) {
+            float y = cy - cardH * 0.34f + i * cardH * 0.34f;
+            float x = cx - cardW / 2 + dp(14);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(checked[i] ? tm.brand : tm.surface2);
-            rf.set(bx, y - dp(8), bx + dp(16), y + dp(8));
-            c.drawRoundRect(rf, dp(5), dp(5), p);
-            if (!checked[i]) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(dp(1.2f));
-                p.setColor(tm.line);
-                c.drawRoundRect(rf, dp(5), dp(5), p);
-            } else {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(dp(2f));
-                p.setColor(Color.WHITE);
-                c.drawLine(bx + dp(4), y, bx + dp(7), y + dp(3), p);
-                c.drawLine(bx + dp(7), y + dp(3), bx + dp(12), y - dp(3), p);
-            }
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(checked[i] ? tm.txt2 : tm.surface2);
-            rf.set(bx + dp(24), y - dp(4), cx + cardW * (checked[i] ? 0.34f : 0.20f), y + dp(4));
-            c.drawRoundRect(rf, dp(4), dp(4), p);
+            p.setColor(tiles[i]);
+            rf.set(x, y - dp(15), x + dp(30), y + dp(15));
+            c.drawRoundRect(rf, dp(9), dp(9), p);
+            p.setColor(icons[i]);
+            c.drawCircle(x + dp(15), y, dp(5.5f), p);
+            // Text bars
+            roundBar(c, x + dp(42), y - dp(9), cardW * (i == 0 ? 0.42f : 0.34f), dp(8), tm.txt);
+            roundBar(c, x + dp(42), y + dp(4), cardW * 0.52f, dp(6), tm.txt3);
         }
     }
 
+    private void drawGuideSlide(Canvas c, float cx, float cy, float r) {
+        // Today's-plan checklist card with green checks + amber button bar
+        float cardW = r * 1.32f, cardH = r * 1.10f;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(tm.surface);
+        rf.set(cx - cardW / 2, cy - cardH / 2, cx + cardW / 2, cy + cardH / 2);
+        c.drawRoundRect(rf, dp(18), dp(18), p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp(1.5f));
+        p.setColor(tm.line);
+        c.drawRoundRect(rf, dp(18), dp(18), p);
+
+        boolean[] checked = {true, true, false};
+        int[] tileCols = {tm.tileGreenBg, tm.tileGreenBg, tm.tileAmberBg};
+        for (int i = 0; i < 3; i++) {
+            float y = cy - cardH * 0.32f + i * cardH * 0.24f;
+            float x = cx - cardW / 2 + dp(14);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(tileCols[i]);
+            rf.set(x, y - dp(13), x + dp(26), y + dp(13));
+            c.drawRoundRect(rf, dp(8), dp(8), p);
+            if (checked[i]) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(2.2f));
+                p.setColor(tm.tileGreenIcon);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(x + dp(7), y + dp(1), x + dp(11), y + dp(5), p);
+                c.drawLine(x + dp(11), y + dp(5), x + dp(19), y - dp(4), p);
+                p.setStrokeCap(Paint.Cap.BUTT);
+            }
+            roundBar(c, x + dp(36), y - dp(4), cardW * (checked[i] ? 0.44f : 0.34f), dp(8), checked[i] ? tm.txt : tm.txt2);
+        }
+        // Amber button bar
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(0, cy + cardH * 0.22f, 0, cy + cardH * 0.40f,
+            tm.btnAmber1, tm.btnAmber2, Shader.TileMode.CLAMP));
+        rf.set(cx - cardW / 2 + dp(14), cy + cardH * 0.22f, cx + cardW / 2 - dp(14), cy + cardH * 0.40f);
+        c.drawRoundRect(rf, dp(10), dp(10), p);
+        p.setShader(null);
+    }
+
     private void drawAuthorSlide(Canvas c, float cx, float cy, float r) {
-        // Author medal / creator crown emblem
+        // Purple emblem with amber ring
         p.setStyle(Paint.Style.FILL);
         p.setShader(new LinearGradient(cx - r * 0.55f, cy - r * 0.55f, cx + r * 0.55f, cy + r * 0.55f,
-            Color.parseColor("#12664f"), Color.parseColor("#287986"), Shader.TileMode.CLAMP));
+            tm.heroStart, tm.heroEnd, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r * 0.52f, p);
         p.setShader(null);
 
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(dp(3));
-        p.setColor(tm.amber);
+        p.setColor(tm.btnAmber2);
         c.drawCircle(cx, cy, r * 0.56f, p);
 
         p.setStyle(Paint.Style.FILL);
         p.setColor(Color.WHITE);
         p.setTextAlign(Paint.Align.CENTER);
-        p.setTextSize(dp(30));
+        p.setTextSize(dp(28));
         p.setTypeface(Fonts.numExtra(getContext()));
         Paint.FontMetrics fm = p.getFontMetrics();
-        c.drawText("SS", cx, cy - (fm.ascent + fm.descent) / 2f, p);
+        c.drawText("SM", cx, cy - (fm.ascent + fm.descent) / 2f, p);
 
-        // Decorative corner dots
-        p.setColor(tm.amber);
-        c.drawCircle(cx + r * 0.60f, cy - r * 0.42f, dp(5), p);
-        p.setColor(tm.brand);
-        c.drawCircle(cx - r * 0.62f, cy + r * 0.40f, dp(4.5f), p);
+        p.setColor(tm.btnAmber2);
+        c.drawCircle(cx + r * 0.62f, cy - r * 0.40f, dp(5), p);
+        p.setColor(tm.green);
+        c.drawCircle(cx - r * 0.64f, cy + r * 0.38f, dp(4.5f), p);
     }
 
     private float dp(float v) {

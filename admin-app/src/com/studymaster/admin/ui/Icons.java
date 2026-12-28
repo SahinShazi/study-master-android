@@ -15,7 +15,7 @@ public final class Icons {
     private static final Map<String, String> BRANDS = new HashMap<>();
 
     static {
-        SOLID.put("arrow-left", "\u2190");
+        SOLID.put("arrow-left", "\uf060");
         SOLID.put("arrow-right", "\u2192");
         SOLID.put("arrow-right-from-bracket", "\uf08b");
         SOLID.put("arrows-rotate", "\uf021");
@@ -71,13 +71,13 @@ public final class Icons {
         SOLID.put("magnifying-glass", "\uf002");
         SOLID.put("medal", "\uf5a2");
         SOLID.put("microchip", "\uf2db");
-        SOLID.put("moon", "\u23fe");
+        SOLID.put("moon", "\uf186");
         SOLID.put("mug-hot", "\u2615");
         SOLID.put("mug-saucer", "\uf0f4");
         SOLID.put("pause", "\u23f8");
         SOLID.put("pen-nib", "\u2711");
         SOLID.put("pen-to-square", "\uf044");
-        SOLID.put("pencil", "\u270f");
+        SOLID.put("pencil", "\uf303");
         SOLID.put("play", "\u25b6");
         SOLID.put("plus", "+");
         SOLID.put("right-to-bracket", "\uf2f6");
@@ -85,12 +85,27 @@ public final class Icons {
         SOLID.put("rotate-left", "\uf2ea");
         SOLID.put("seedling", "\uf4d8");
         SOLID.put("shield-halved", "\uf3ed");
+        SOLID.put("grid", "\uf00a");
+        SOLID.put("users", "\uf0c0");
+        SOLID.put("megaphone", "\uf0a1");
+        SOLID.put("wrench", "\uf0ad");
+        SOLID.put("tag", "\uf02b");
+        SOLID.put("eye", "\uf06e");
+        SOLID.put("headset", "\uf590");
+        SOLID.put("tower-broadcast", "\uf519");
+        SOLID.put("wifi", "\uf1eb");
+        SOLID.put("eraser", "\uf12d");
+        SOLID.put("envelope", "\uf0e0");
+        SOLID.put("user-xmark", "\uf235");
+        SOLID.put("paper-plane", "\uf1d8");
+        SOLID.put("comment", "\uf075");
+        SOLID.put("link", "\uf0c1");
         SOLID.put("shoe-prints", "\uf54b");
         SOLID.put("sliders", "\uf1de");
         SOLID.put("spinner", "\uf110");
         SOLID.put("square-root-variable", "\uf698");
-        SOLID.put("stopwatch", "\u23f1");
-        SOLID.put("sun", "\u2600");
+        SOLID.put("stopwatch", "\uf2f2");
+        SOLID.put("sun", "\uf185");
         SOLID.put("trash", "\uf1f8");
         SOLID.put("trash-can", "\uf014");
         SOLID.put("triangle-exclamation", "\u26a0");
@@ -104,7 +119,7 @@ public final class Icons {
         SOLID.put("user-tie", "\uf508");
         SOLID.put("vial", "\uf492");
         SOLID.put("xmark", "\u00d7");
-        SOLID.put("gear", "\u2699");
+        SOLID.put("gear", "\uf013");
         SOLID.put("rotate-right", "\uf2f9");
         SOLID.put("check-circle", SOLID.get("circle-check"));
         SOLID.put("user-circle", SOLID.get("user"));

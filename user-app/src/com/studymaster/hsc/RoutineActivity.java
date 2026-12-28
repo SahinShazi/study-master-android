@@ -13,14 +13,17 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.studymaster.hsc.data.AppState;
 import com.studymaster.hsc.data.FirebaseClient;
 import com.studymaster.hsc.data.RoutineManager;
 import com.studymaster.hsc.data.StorageManager;
+import com.studymaster.hsc.data.UserProfile;
 import com.studymaster.hsc.data.SyllabusData;
 import com.studymaster.hsc.ui.Fonts;
 import com.studymaster.hsc.ui.Icons;
 import com.studymaster.hsc.ui.RoutineEditorModal;
 import com.studymaster.hsc.ui.ThemeManager;
+import com.studymaster.hsc.ui.UiKit;
 import com.studymaster.hsc.ui.UiHelper;
 
 import java.util.ArrayList;
@@ -85,14 +88,15 @@ public class RoutineActivity extends Activity {
     private void renderAll() {
         tm.applySystemBars(this);
         rootLayout.removeAllViews();
-        rootLayout.setBackgroundColor(tm.bg2);
+        rootLayout.setBackground(tm.bgDrawable());
         RoutineManager.CustomMeta eff = routineManager.getEffectiveRoutine(uid());
 
-        // Header
+        // Routine bar (fixed header)
         LinearLayout hdr = UiHelper.hBox(this);
-        hdr.setBackgroundColor(tm.isDark ? tm.bg2 : tm.surface);
-        hdr.setElevation(tm.isDark ? 0 : UiHelper.dp(this, 2));
-        hdr.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
+        // Transparent over the page gradient (no visible header band)
+        hdr.setElevation(0);
+        hdr.setClipChildren(false);
+        hdr.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 10), UiHelper.dp(this, 16), UiHelper.dp(this, 12));
 
         TextView backBtn = Icons.view(this, "arrow-left", 14, tm.txt);
         backBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
@@ -100,25 +104,15 @@ public class RoutineActivity extends Activity {
         hdr.addView(backBtn, UiHelper.lp(UiHelper.dp(this, 36), UiHelper.dp(this, 36)));
         hdr.addView(UiHelper.hSpacer(this, 10));
 
-        FrameLayout logoBox = new FrameLayout(this);
-        logoBox.setBackground(tm.roundBorder(tm.logoBg, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
-        ImageView logoImg = new ImageView(this);
-        Bitmap lb = UiHelper.loadAssetBitmap(this, "images/logo_light.png");
-        if (lb != null) {
-            logoImg.setImageBitmap(lb);
-            logoImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int lp = UiHelper.dp(this, 2);
-            logoImg.setPadding(lp, lp, lp, lp);
-        }
-        logoBox.addView(logoImg);
-        hdr.addView(logoBox, UiHelper.lp(UiHelper.dp(this, 36), UiHelper.dp(this, 36)));
-        hdr.addView(UiHelper.hSpacer(this, 10));
-
         LinearLayout titleCol = UiHelper.vBox(this);
-        titleCol.addView(UiHelper.text(this, "Study Master", 15, tm.txt, Fonts.bold(this)));
-        titleCol.addView(UiHelper.text(this,
-            eff.isCustom ? "ব্যক্তিগত ক্লাস রুটিন" : "ডিফল্ট ক্লাস রুটিন",
-            11, tm.brand, Fonts.semi(this)));
+        titleCol.addView(UiHelper.text(this, "ক্লাস রুটিন", 20, tm.txt, Fonts.bold(this)));
+        titleCol.addView(UiHelper.spacer(this, 2));
+        String hdrSub = eff.subtitle != null && !eff.subtitle.isEmpty() ? eff.subtitle
+            : (eff.isCustom ? "ব্যক্তিগত ক্লাস রুটিন" : "ডিফল্ট ক্লাস রুটিন");
+        TextView hdrSubTv = UiHelper.text(this, hdrSub, 11.5f, tm.txt2, Fonts.reg(this));
+        hdrSubTv.setSingleLine(true);
+        hdrSubTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleCol.addView(hdrSubTv);
         hdr.addView(titleCol, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
         TextView editBtn = Icons.view(this, "pencil", 13.5f, tm.brand);
@@ -127,7 +121,7 @@ public class RoutineActivity extends Activity {
         hdr.addView(editBtn, UiHelper.lp(UiHelper.dp(this, 36), UiHelper.dp(this, 36)));
         hdr.addView(UiHelper.hSpacer(this, 7));
 
-        TextView themeBtn = Icons.view(this, tm.isDark ? "moon" : "sun", 14, tm.txt);
+        TextView themeBtn = Icons.view(this, tm.isDark ? "sun" : "moon", 14, tm.txt);
         themeBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
         themeBtn.setOnClickListener(v -> {
             String next = tm.isDark ? "light" : "dark";
@@ -138,24 +132,32 @@ public class RoutineActivity extends Activity {
         });
         hdr.addView(themeBtn, UiHelper.lp(UiHelper.dp(this, 36), UiHelper.dp(this, 36)));
         rootLayout.addView(hdr);
-        rootLayout.addView(UiHelper.divider(this, tm.line));
 
         // Scrollable Body
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalFadingEdgeEnabled(false);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
         LinearLayout body = UiHelper.vBox(this);
+        body.setClipChildren(false);
+        body.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 12), UiHelper.dp(this, 16), 0);
 
-        // Info Bar
-        LinearLayout inst = UiHelper.vBox(this);
-        inst.setBackgroundColor(tm.surface);
-        inst.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 14), UiHelper.dp(this, 16), UiHelper.dp(this, 13));
+        // Info card (mockup card style)
+        LinearLayout inst = UiKit.cardBox(this, tm, 14);
         LinearLayout instHead = UiHelper.hBox(this);
-        instHead.addView(Icons.view(this, "graduation-cap", 14, tm.brand));
-        instHead.addView(UiHelper.hSpacer(this, 7));
-        instHead.addView(UiHelper.text(this, eff.title == null || eff.title.isEmpty() ? "আমার ক্লাস রুটিন" : eff.title,
-            15f, tm.txt, Fonts.bold(this)));
+        instHead.addView(UiKit.iconTile(this, tm, "indigo", "graduation-cap", 17, 44));
+        instHead.addView(UiHelper.hSpacer(this, 12));
+        LinearLayout instCol = UiHelper.vBox(this);
+        instCol.addView(UiHelper.text(this, eff.title == null || eff.title.isEmpty() ? "আমার ক্লাস রুটিন" : eff.title,
+            15.5f, tm.txt, Fonts.bold(this)));
+        instCol.addView(UiHelper.spacer(this, 2));
+        instCol.addView(UiHelper.text(this,
+            eff.isCustom ? SyllabusData.bn(eff.days.size()) + " দিনের ব্যক্তিগত রুটিন" : "আপনার সাবজেক্ট অনুযায়ী তৈরি",
+            12, tm.txt2, Fonts.reg(this)));
+        instHead.addView(instCol, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         inst.addView(instHead);
-        inst.addView(UiHelper.spacer(this, 8));
+        inst.addView(UiHelper.spacer(this, 12));
 
         LinearLayout tags = UiHelper.hBox(this);
         if (eff.room != null && !eff.room.isEmpty()) {
@@ -163,29 +165,25 @@ public class RoutineActivity extends Activity {
             tags.addView(UiHelper.hSpacer(this, 6));
         }
         if (eff.timeRange != null && !eff.timeRange.isEmpty()) {
-            tags.addView(instTag("clock", eff.timeRange, false));
+            tags.addView(instTag("clock", eff.timeRange, true));
             tags.addView(UiHelper.hSpacer(this, 6));
         }
         tags.addView(instTag(eff.isCustom ? "user-check" : "layer-group",
             eff.isCustom ? "কাস্টম রুটিন" : "ডিফল্ট রুটিন", false));
         inst.addView(tags);
         body.addView(inst);
-        body.addView(UiHelper.divider(this, tm.line));
+        body.addView(UiHelper.spacer(this, 6));
 
         // Day Filter Bar (all 7 days + All)
         HorizontalScrollView hsv = new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout dayNav = UiHelper.hBox(this);
-        dayNav.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 12), UiHelper.dp(this, 16), UiHelper.dp(this, 12));
+        dayNav.setPadding(0, UiHelper.dp(this, 12), 0, UiHelper.dp(this, 12));
         for (int i = 0; i < 8; i++) {
             final String key = (i == 7) ? "all" : String.valueOf(i);
-            String lbl = (i == 7) ? "সব দিন" : RoutineManager.DAY_NAMES[i];
-            if (i == currentDayIdx) lbl = "আজ (" + lbl + ")";
+            String lbl = (i == 7) ? "সব দিন" : SyllabusData.WD[i];
             boolean on = key.equals(activeFilter);
-            TextView btn = UiHelper.text(this, lbl, 12, on ? Color.WHITE : tm.txt2, on ? Fonts.bold(this) : Fonts.semi(this));
-            btn.setBackground(on ? tm.round(tm.brand, UiHelper.dp(this, 10))
-                : tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
-            btn.setPadding(UiHelper.dp(this, 13), UiHelper.dp(this, 7), UiHelper.dp(this, 13), UiHelper.dp(this, 7));
+            TextView btn = UiKit.chip(this, tm, lbl, on);
             btn.setOnClickListener(v -> {
                 activeFilter = key;
                 UiHelper.buzz(this, 8);
@@ -199,7 +197,7 @@ public class RoutineActivity extends Activity {
 
         // Routine Cards
         LinearLayout wrap = UiHelper.vBox(this);
-        wrap.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 4), UiHelper.dp(this, 16), UiHelper.dp(this, 28));
+        wrap.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 28));
 
         List<Integer> showDays = new ArrayList<>();
         if ("all".equals(activeFilter)) {
@@ -216,7 +214,7 @@ public class RoutineActivity extends Activity {
             String dayName = RoutineManager.DAY_NAMES[Math.max(0, Math.min(6, di))];
             LinearLayout hol = UiHelper.vBox(this);
             hol.setGravity(Gravity.CENTER);
-            hol.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 16)));
+            hol.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 18)));
             hol.setPadding(UiHelper.dp(this, 20), UiHelper.dp(this, 36), UiHelper.dp(this, 20), UiHelper.dp(this, 36));
             hol.addView(Icons.view(this, "mug-hot", 36, tm.amber));
             hol.addView(UiHelper.spacer(this, 12));
@@ -238,7 +236,7 @@ public class RoutineActivity extends Activity {
 
                 LinearLayout dHead = UiHelper.hBox(this);
                 dHead.setPadding(0, UiHelper.dp(this, 8), 0, UiHelper.dp(this, 7));
-                dHead.addView(UiHelper.text(this, RoutineManager.DAY_NAMES[di], 14, tm.txt, Fonts.bold(this)),
+                dHead.addView(UiHelper.text(this, RoutineManager.DAY_NAMES[di], 16, tm.txt, Fonts.bold(this)),
                     UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
                 if (isToday) {
                     TextView b = UiHelper.text(this, "আজকের শিডিউল", 10.5f, tm.brand, Fonts.bold(this));
@@ -256,17 +254,16 @@ public class RoutineActivity extends Activity {
                     if (item.isBreak) {
                         LinearLayout brk = UiHelper.hBox(this);
                         brk.setGravity(Gravity.CENTER);
-                        brk.setBackground(tm.roundBorder(ThemeManager.withAlpha(tm.amber, 24),
-                            ThemeManager.withAlpha(tm.amber, 90), UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
+                        brk.setBackground(tm.round(tm.tileAmberBg, UiHelper.dp(this, 14)));
                         brk.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 9), UiHelper.dp(this, 12), UiHelper.dp(this, 9));
                         brk.addView(Icons.view(this, "mug-saucer", 12, tm.amber));
                         brk.addView(UiHelper.hSpacer(this, 7));
-                        brk.addView(UiHelper.text(this, "টিফিন বিরতি (" + item.time + ")", 12, tm.amber, Fonts.bold(this)));
+                        brk.addView(UiHelper.text(this, "টিফিন বিরতি (" + item.time + ")", 12, tm.tileAmberIcon, Fonts.bold(this)));
                         wrap.addView(brk);
                     } else {
                         LinearLayout row = UiHelper.hBox(this);
-                        row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 12)));
-                        row.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 11), UiHelper.dp(this, 12), UiHelper.dp(this, 11));
+                        row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 18)));
+                        row.setPadding(UiHelper.dp(this, 13), UiHelper.dp(this, 12), UiHelper.dp(this, 13), UiHelper.dp(this, 12));
 
                         LinearLayout tBox = UiHelper.vBox(this);
                         tBox.setGravity(Gravity.CENTER);
@@ -300,17 +297,16 @@ public class RoutineActivity extends Activity {
         body.addView(wrap);
         scroll.addView(body);
         rootLayout.addView(scroll, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        UiKit.applyEnterAnimations(body);
     }
 
     private LinearLayout instTag(String icon, String text, boolean active) {
         LinearLayout t = UiHelper.hBox(this);
-        t.setBackground(tm.roundBorder(active ? tm.brandSoft : tm.surface2,
-            active ? ThemeManager.withAlpha(tm.brand, 120) : tm.line,
-            UiHelper.dp(this, 1), UiHelper.dp(this, 6)));
-        t.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 4), UiHelper.dp(this, 8), UiHelper.dp(this, 4));
-        t.addView(Icons.view(this, icon, 10, active ? tm.brand : tm.txt2));
-        t.addView(UiHelper.hSpacer(this, 4));
-        t.addView(UiHelper.text(this, text, 10.5f, active ? tm.brand : tm.txt2, Fonts.semi(this)));
+        t.setBackground(tm.round(active ? tm.tileIndigoBg : tm.surface2, UiHelper.dp(this, 99)));
+        t.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 6), UiHelper.dp(this, 10), UiHelper.dp(this, 6));
+        t.addView(Icons.view(this, icon, 10, active ? tm.tileIndigoIcon : tm.txt2));
+        t.addView(UiHelper.hSpacer(this, 5));
+        t.addView(UiHelper.text(this, text, 11, active ? tm.tileIndigoIcon : tm.txt2, Fonts.bold(this)));
         return t;
     }
 }

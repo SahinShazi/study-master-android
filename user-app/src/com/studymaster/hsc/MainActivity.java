@@ -43,7 +43,7 @@ import com.studymaster.hsc.ui.ModalHelper;
 import com.studymaster.hsc.ui.OnboardingModal;
 import com.studymaster.hsc.ui.RoutineEditorModal;
 import com.studymaster.hsc.ui.WelcomeModal;
-import com.studymaster.hsc.ui.SettingsTab;
+import com.studymaster.hsc.ui.ProfileTab;
 import com.studymaster.hsc.ui.SyllabusTab;
 import com.studymaster.hsc.ui.ThemeManager;
 import com.studymaster.hsc.ui.TimerTab;
@@ -65,7 +65,7 @@ public class MainActivity extends Activity implements AppHost {
     private static final int REQ_PICK_PROFILE_PHOTO = 1002;
     private static final int REQ_PICK_REG_PHOTO = 1003;
     private static final int REQ_NOTIF_PERM = 1004;
-    public static final int APP_VERSION_CODE = 8;
+    public static final int APP_VERSION_CODE = 9;
 
     private StorageManager storage;
     private FirebaseClient firebase;
@@ -77,6 +77,7 @@ public class MainActivity extends Activity implements AppHost {
     private android.app.AlertDialog activeUpdateDialog = null;
     private LinearLayout maintenanceOverlay = null;
     private Runnable liveRemotePollRunnable;
+    private String lastConfigSig = null;
 
     private final BroadcastReceiver timerReceiver = new BroadcastReceiver() {
         @Override
@@ -132,7 +133,7 @@ public class MainActivity extends Activity implements AppHost {
     private DashboardTab dashboardTab;
     private SyllabusTab syllabusTab;
     private TimerTab timerTab;
-    private SettingsTab settingsTab;
+    private ProfileTab profileTab;
     private ModalHelper modals;
     private OnboardingModal onboardingModal;
     private WelcomeModal welcomeModal;
@@ -265,11 +266,13 @@ public class MainActivity extends Activity implements AppHost {
         // Register TimerService live broadcast receiver & schedule closed-app background checker
         registerTimerReceiver();
         RemoteNotifier.ensureChannel(this);
+        com.studymaster.hsc.ui.ReminderScheduler.sync(this);
         RemoteCheckJobService.schedule(this);
         ensureNotificationPermission();
 
         // Check cached config immediately so Maintenance Mode blocks instantaneously even offline!
         applyRemoteAdminState(remoteConfig.get(), false);
+        lastConfigSig = configSignature(remoteConfig.get());
 
         // Fetch live admin config from Firebase `/app_config.json` right away
         checkRemoteConfigNow();
@@ -288,17 +291,12 @@ public class MainActivity extends Activity implements AppHost {
         // Smooth launch transition: NEVER flash home screen before Welcome!
         main.postDelayed(() -> {
             if (!storage.hasSeenWelcome()) {
-                // Keep splash opaque behind WelcomeModal until user completes/skips Welcome
                 welcomeModal.show();
-            } else if (splashView != null && splashView.getVisibility() == View.VISIBLE) {
+            } else {
                 revealHomeUI();
-                splashView.animate().alpha(0f).setDuration(300)
-                    .withEndAction(() -> {
-                        splashView.setVisibility(View.GONE);
-                        runLaunchAuthFlow();
-                    }).start();
+                runLaunchAuthFlow();
             }
-        }, storage.hasSeenWelcome() ? 900 : 450);
+        }, storage.hasSeenWelcome() ? 120 : 450);
 
         // Restore Firebase session if logged in
         if (firebase.isLoggedIn()) {
@@ -334,11 +332,13 @@ public class MainActivity extends Activity implements AppHost {
         rootFrame.addView(shell, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Sticky Header
+        // Header (hidden in redesigned UI — every screen carries its own title)
         header = UiHelper.hBox(this);
+        header.setVisibility(View.GONE);
         shell.addView(header);
         View hdrDiv = UiHelper.divider(this, tm.line);
         hdrDiv.setTag("hdrDiv");
+        hdrDiv.setVisibility(View.GONE);
         shell.addView(hdrDiv);
 
         // Tabs Container
@@ -346,11 +346,15 @@ public class MainActivity extends Activity implements AppHost {
         dashboardTab = new DashboardTab(this, this);
         syllabusTab = new SyllabusTab(this, this);
         timerTab = new TimerTab(this, this);
-        settingsTab = new SettingsTab(this, this);
-        tabHost.addView(dashboardTab.view());
-        tabHost.addView(syllabusTab.view());
-        tabHost.addView(timerTab.view());
-        tabHost.addView(settingsTab.view());
+        profileTab = new ProfileTab(this, this);
+        tabHost.addView(dashboardTab.view(), new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        tabHost.addView(syllabusTab.view(), new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        tabHost.addView(timerTab.view(), new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        tabHost.addView(profileTab.view(), new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         shell.addView(tabHost, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
         // Bottom Navigation Bar
@@ -386,14 +390,8 @@ public class MainActivity extends Activity implements AppHost {
         rootFrame.addView(confettiView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Splash Overlay
-        splashView = new ImageView(this);
-        splashView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Bitmap sb = UiHelper.loadAssetBitmap(this, "images/splash.jpg");
-        if (sb != null) splashView.setImageBitmap(sb);
-        else splashView.setBackgroundColor(tm.bg2);
-        rootFrame.addView(splashView, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // No splash screen: home UI shows immediately.
+        splashView = null;
 
         paintChrome();
         goTab(0);
@@ -403,7 +401,7 @@ public class MainActivity extends Activity implements AppHost {
 
     private void paintChrome() {
         tm.applySystemBars(this);
-        rootFrame.setBackgroundColor(tm.bg2);
+        rootFrame.setBackground(tm.bgDrawable());
 
         View hdrDiv = shell.findViewWithTag("hdrDiv");
         if (hdrDiv != null) hdrDiv.setBackgroundColor(tm.line);
@@ -455,15 +453,7 @@ public class MainActivity extends Activity implements AppHost {
         // Theme Toggle Button
         themeBtn = Icons.view(this, tm.isDark ? "moon" : "sun", 14.5f, tm.txt);
         themeBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 10)));
-        themeBtn.setOnClickListener(v -> {
-            state.theme = "dark".equals(state.theme) ? "light" : "dark";
-            storage.setTheme(state.theme);
-            tm.apply(state.theme);
-            UiHelper.buzz(this, 8);
-            paintChrome();
-            refreshAll();
-            save(true);
-        });
+        themeBtn.setOnClickListener(v -> toggleTheme());
         header.addView(themeBtn, UiHelper.lp(UiHelper.dp(this, 36), UiHelper.dp(this, 36)));
 
         // Toast Theme
@@ -497,25 +487,24 @@ public class MainActivity extends Activity implements AppHost {
     private void paintNav() {
         navBar.removeAllViews();
         navBar.setBackgroundColor(tm.surface);
-        navBar.setElevation(tm.isDark ? 0 : UiHelper.dp(this, 6));
-        navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 6));
+        navBar.setElevation(tm.isDark ? 0 : UiHelper.dp(this, 2));
+        navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 8), UiHelper.dp(this, 6), UiHelper.dp(this, 8));
         String[][] defs = new String[][] {
-            { "chart-pie", "ড্যাশবোর্ড" },
+            { "house", "আজ" },
             { "book-open", "সিলেবাস" },
-            { "stopwatch", "টাইমার" },
-            { "sliders",   "সেটিংস" }
+            { "stopwatch", "পড়া শুরু" },
+            { "user", "আমি" }
         };
         for (int i = 0; i < defs.length; i++) {
             final int idx = i;
             boolean on = i == currentTab;
             LinearLayout item = UiHelper.vBox(this);
             item.setGravity(Gravity.CENTER);
-            if (on) item.setBackground(tm.round(tm.brandSoft, UiHelper.dp(this, 12)));
-            TextView iconTv = Icons.view(this, defs[i][0], 16f, on ? tm.brand : tm.txt3);
+            TextView iconTv = Icons.view(this, defs[i][0], 19f, on ? tm.navActive : tm.txt3);
             iconTv.setGravity(Gravity.CENTER);
             item.addView(iconTv, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            item.addView(UiHelper.spacer(this, 4));
-            TextView lblTv = UiHelper.text(this, defs[i][1], 10.5f, on ? tm.brand : tm.txt3,
+            item.addView(UiHelper.spacer(this, 3));
+            TextView lblTv = UiHelper.text(this, defs[i][1], 11f, on ? tm.navActive : tm.txt3,
                 on ? Fonts.bold(this) : Fonts.med(this));
             lblTv.setGravity(Gravity.CENTER);
             lblTv.setSingleLine(true);
@@ -559,7 +548,7 @@ public class MainActivity extends Activity implements AppHost {
             cloudReady = false;
             setCloudDot("");
             updateHeaderProfileUI();
-            settingsTab.render();
+            profileTab.render();
             return;
         }
         cloudReady = false;
@@ -595,17 +584,75 @@ public class MainActivity extends Activity implements AppHost {
             }
             @Override public void onError(String message) {}
         });
-        settingsTab.render();
+        profileTab.render();
+    }
+
+    private String configSignature(RemoteConfigManager.Config cfg) {
+        if (cfg == null) return "";
+        StringBuilder sb = new StringBuilder();
+        try {
+            if (cfg.announcement != null) {
+                sb.append(cfg.announcement.active).append('|')
+                  .append(cfg.announcement.id).append('|')
+                  .append(cfg.announcement.title).append('|')
+                  .append(cfg.announcement.message).append('|')
+                  .append(cfg.announcement.type).append('|');
+            }
+            if (cfg.maintenance != null) {
+                sb.append(cfg.maintenance.active).append('|')
+                  .append(cfg.maintenance.title).append('|')
+                  .append(cfg.maintenance.message).append('|');
+            }
+            if (cfg.appUpdate != null) {
+                sb.append(cfg.appUpdate.latestVersionCode).append('|')
+                  .append(cfg.appUpdate.latestVersionName).append('|')
+                  .append(cfg.appUpdate.message).append('|')
+                  .append(cfg.appUpdate.downloadUrl).append('|')
+                  .append(cfg.appUpdate.forceUpdate).append('|');
+            }
+            if (cfg.support != null) {
+                sb.append(cfg.support.enabled).append('|')
+                  .append(cfg.support.heroKicker).append('|')
+                  .append(cfg.support.heroTitle).append('|')
+                  .append(cfg.support.heroSubtitle).append('|')
+                  .append(cfg.support.noteTitle).append('|')
+                  .append(cfg.support.noteText).append('|');
+                if (cfg.support.links != null) {
+                    for (RemoteConfigManager.SupportLink l : cfg.support.links) {
+                        sb.append(l.id).append(':').append(l.title).append(':')
+                          .append(l.subtitle).append(':').append(l.url).append(':')
+                          .append(l.icon).append(':').append(l.kind).append(':')
+                          .append(l.enabled).append(';');
+                    }
+                }
+                sb.append('|');
+            }
+            sb.append(cfg.appName).append('|')
+              .append(cfg.authorName).append('|')
+              .append(cfg.tagline).append('|')
+              .append(cfg.routineEnabled).append('|')
+              .append(cfg.timerEnabled).append('|')
+              .append(cfg.cloudSyncEnabled).append('|')
+              .append(cfg.curriculumVersion).append('|')
+              .append(cfg.curriculumJsonUrl);
+        } catch (Exception ignored) {}
+        return sb.toString();
     }
 
     private void checkRemoteConfigNow() {
         remoteConfig.fetchAsync((cfg, currUpdated) -> {
+            String sig = configSignature(cfg);
+            boolean changed = currUpdated || lastConfigSig == null || !sig.equals(lastConfigSig);
+            lastConfigSig = sig;
             if (currUpdated) {
                 CurriculumRepository.reloadWithRemoteIfPresent(this);
                 rebuildSyllabusIndex();
             }
             // Fire high-priority system notifications with default phone sound (for notice, update, curriculum!)
             RemoteNotifier.processConfig(this, cfg, APP_VERSION_CODE, currUpdated);
+            // Skip the expensive full UI rebuild when nothing actually changed
+            // (the 20s poll previously re-rendered every tab + reset scroll).
+            if (!changed) return;
             applyRemoteAdminState(cfg, currUpdated);
             refreshAll();
         });
@@ -851,7 +898,7 @@ public class MainActivity extends Activity implements AppHost {
         dashboardTab.render();
         syllabusTab.applyChromeTheme();
         timerTab.render();
-        settingsTab.render();
+        profileTab.render();
     }
 
     @Override
@@ -889,13 +936,69 @@ public class MainActivity extends Activity implements AppHost {
 
     @Override
     public void goTab(int idx) {
+        if (idx == currentTab && tabHost != null && dashboardTab != null) {
+            // Re-tapping the active tab returns to that tab's home screen.
+            dashboardTab.view().setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+            syllabusTab.view().setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+            timerTab.view().setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+            profileTab.view().setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+            dashboardTab.resetToHome();
+            syllabusTab.resetToList();
+            timerTab.resetRoom();
+            profileTab.resetToProfile();
+            paintNav();
+            return;
+        }
         currentTab = idx;
         dashboardTab.view().setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         syllabusTab.view().setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
         timerTab.view().setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
-        settingsTab.view().setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        profileTab.view().setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
         if (idx == 0) dashboardTab.render();
+        if (idx == 1) syllabusTab.renderList();
+        if (idx == 2) timerTab.onTabShown();
+        if (idx == 3) profileTab.render();
+        if (tabHost != null) {
+            tabHost.setAlpha(0.55f);
+            tabHost.animate().alpha(1f).setDuration(200).start();
+        }
         paintNav();
+    }
+
+    @Override
+    public void openScreen(String key) {
+        if (key == null) return;
+        switch (key) {
+            case "plan": goTab(0); dashboardTab.openPlan(); break;
+            case "exams": goTab(0); dashboardTab.openExams(); break;
+            case "attendance": goTab(0); dashboardTab.openAttendance(); break;
+            case "revision": goTab(1); syllabusTab.openRevision(); break;
+            case "hardnotes": goTab(1); syllabusTab.openHardNotes(); break;
+            case "room": goTab(2); timerTab.openRoom(); break;
+            case "report": goTab(3); profileTab.openReport(); break;
+            case "settings": goTab(3); profileTab.openSettings(); break;
+            case "support": goTab(3); profileTab.openSupport(); break;
+            default: break;
+        }
+    }
+
+    @Override
+    public void toggleTheme() {
+        state.theme = "dark".equals(state.theme) ? "light" : "dark";
+        storage.setTheme(state.theme);
+        tm.apply(state.theme);
+        UiHelper.buzz(this, 8);
+        paintChrome();
+        refreshAll();
+        save(true);
+    }
+
+    @Override
+    public void startStudyWith(String chapterId, int minutes) {
+        if (chapterId != null && !chapterId.isEmpty()) state.focusChapterId = chapterId;
+        save(false);
+        timerTab.prepareStudy(chapterId, Math.max(1, minutes));
+        goTab(2);
     }
 
     @Override
@@ -1308,6 +1411,10 @@ public class MainActivity extends Activity implements AppHost {
             // Block navigating behind maintenance mode!
             return;
         }
+        if (dashboardTab != null && dashboardTab.handleBack()) return;
+        if (syllabusTab != null && syllabusTab.handleBack()) return;
+        if (timerTab != null && timerTab.handleBack()) return;
+        if (profileTab != null && profileTab.handleBack()) return;
         if (currentTab != 0) {
             goTab(0);
             return;

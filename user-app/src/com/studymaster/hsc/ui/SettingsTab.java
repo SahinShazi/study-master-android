@@ -1,6 +1,8 @@
 package com.studymaster.hsc.ui;
 
 import android.app.DatePickerDialog;
+import android.app.Dialog;
+import android.app.TimePickerDialog;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -20,26 +22,36 @@ import com.studymaster.hsc.data.CurriculumRepository;
 import com.studymaster.hsc.data.SyllabusData;
 
 import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * Redesigned grouped Native Settings screen (Optional Subject Switch cleanly removed).
- * Looks sharp and cohesive in both Dark Mode and Light Mode.
+ * Mockup settings screen (accessed from Profile tab "আমি"), with the
+ * older account / backup / about actions kept below in the same style.
  */
 public class SettingsTab {
     private final Context ctx;
     private final AppHost host;
     private final ScrollView scroll;
     private final LinearLayout root;
+    public Runnable onBack;
+    private boolean backupExpanded = false;
+    private boolean studyRemExpanded = false;
+    private boolean streakRemExpanded = false;
 
     public SettingsTab(Context ctx, AppHost host) {
         this.ctx = ctx;
         this.host = host;
         scroll = new ScrollView(ctx);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
+        scroll.setVerticalFadingEdgeEnabled(false);
         root = UiHelper.vBox(ctx);
-        int p = UiHelper.dp(ctx, 14);
-        root.setPadding(p, UiHelper.dp(ctx, 10), p, UiHelper.dp(ctx, 100));
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        int p = UiHelper.dp(ctx, 16);
+        root.setPadding(p, UiHelper.dp(ctx, 14), p, UiHelper.dp(ctx, 96));
         scroll.addView(root);
         render();
     }
@@ -49,271 +61,387 @@ public class SettingsTab {
     public void render() {
         root.removeAllViews();
         ThemeManager tm = host.theme();
+        scroll.setBackground(tm.bgDrawable());
         AppState s = host.state();
         boolean loggedIn = host.firebase().isLoggedIn();
-        AcademicProfile ap = s.academic;
 
-        // ---------- SECTION 1: ACADEMIC ----------
-        addSectionLabel(tm, "একাডেমিক ও সিলেবাস");
-        String clsBn = CurriculumRepository.getClassBnName(ap != null ? ap.classLevel : "hsc");
-        String grpStr = (ap != null && CurriculumRepository.classHasGroups(ap.classLevel))
-            ? " • " + CurriculumRepository.getGroupLabel(ap.group) : "";
-        String boardStr = (ap != null && ap.board != null && !ap.board.isEmpty()) ? ap.board : "সাধারণ (NCTB)";
-
-        LinearLayout acadCard = UiHelper.card(ctx, tm, 15);
-        LinearLayout acTop = UiHelper.hBox(ctx);
-        TextView acIcon = Icons.view(ctx, "graduation-cap", 17, Color.WHITE);
-        acIcon.setBackground(tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(ctx, 11)));
-        acTop.addView(acIcon, UiHelper.lp(UiHelper.dp(ctx, 42), UiHelper.dp(ctx, 42)));
-        acTop.addView(UiHelper.hSpacer(ctx, 12));
-        LinearLayout acInfo = UiHelper.vBox(ctx);
-        acInfo.addView(UiHelper.text(ctx, clsBn + grpStr, 14.5f, tm.txt, Fonts.bold(ctx)));
-        acInfo.addView(UiHelper.text(ctx,
-            SyllabusData.bn(host.activeSyllabus().size()) + "টি বিষয় • "
-                + SyllabusData.bn(host.totalChapters()) + "টি অধ্যায় • " + boardStr,
-            11.5f, tm.txt2, Fonts.med(ctx)));
-        acTop.addView(acInfo, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        acadCard.addView(acTop);
-        acadCard.addView(UiHelper.spacer(ctx, 12));
-
-        LinearLayout acadBtn = btnRow(tm, "sliders", "ক্লাস, বিভাগ ও সাবজেক্ট পরিবর্তন", Color.WHITE, tm.brand, tm.brand);
-        acadBtn.setBackground(tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(ctx, 12)));
-        acadBtn.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openOnboardingWizard(); });
-        acadCard.addView(acadBtn);
-        acadCard.addView(UiHelper.spacer(ctx, 8));
-
-        if (host.remoteConfig() == null || host.remoteConfig().get().routineEnabled) {
-            LinearLayout rtBtn = btnRow(tm, "calendar-day", "ক্লাস রুটিন সাজান / পরিবর্তন করুন", tm.brand,
-                tm.brandSoft, ThemeManager.withAlpha(tm.brand, 110));
-            rtBtn.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openRoutineEditor(); });
-            acadCard.addView(rtBtn);
+        // Header (back arrow when hosted inside the Profile tab)
+        LinearLayout head = UiHelper.hBox(ctx);
+        if (onBack != null) {
+            TextView back = Icons.view(ctx, "arrow-left", 18, tm.txt);
+            back.setPadding(UiHelper.dp(ctx, 4), UiHelper.dp(ctx, 8), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 8));
+            back.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); onBack.run(); });
+            head.addView(back);
         }
-        root.addView(acadCard);
-        root.addView(UiHelper.spacer(ctx, 14));
+        head.addView(UiHelper.text(ctx, "সেটিংস", 24, tm.txt, Fonts.bold(ctx)));
+        root.addView(head);
 
-        // ---------- SECTION 2: STUDY TARGETS ----------
-        addSectionLabel(tm, "পরীক্ষা ও রিভিশন লক্ষ্য");
-        LinearLayout targetCard = UiHelper.card(ctx, tm, 15);
+        // ---------- পড়ার অভ্যাস ----------
+        root.addView(UiKit.sectionTitle(ctx, tm, "পড়ার অভ্যাস"));
 
-        // Exam Date row
-        targetCard.addView(titleRow(tm, "calendar-check", tm.brand, "পরীক্ষার টার্গেট তারিখ"));
-        targetCard.addView(UiHelper.spacer(ctx, 4));
-        targetCard.addView(UiHelper.text(ctx, "পড়ার গতি ও বাকি দিন এই তারিখ অনুযায়ী হিসাব হবে।", 11.5f, tm.txt2, Fonts.reg(ctx)));
-        targetCard.addView(UiHelper.spacer(ctx, 9));
+        LinearLayout goalRow = UiKit.rowCard(ctx, tm, "indigo", "bullseye",
+            "দৈনিক লক্ষ্য", SyllabusData.bn(s.dailyGoalMinutes > 0 ? s.dailyGoalMinutes : 120) + " মিনিট", "chevron");
+        goalRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); showDailyGoalDialog(); });
+        root.addView(goalRow);
+        root.addView(UiHelper.spacer(ctx, 12));
 
-        LinearLayout dateRow = UiHelper.hBox(ctx);
-        TextView dateField = UiHelper.text(ctx, s.targetDate, 13.5f, tm.txt, Fonts.numSemi(ctx));
-        dateField.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 10)));
-        dateField.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10));
-        dateField.setOnClickListener(v -> {
-            Calendar cal = Calendar.getInstance();
-            try {
-                String[] parts = s.targetDate.split("-");
-                cal.set(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) - 1, Integer.parseInt(parts[2]));
-            } catch (Exception ignored) {}
-            new DatePickerDialog(ctx, (dp, y, m, d) -> {
-                String chosen = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d);
-                dateField.setText(chosen);
-                s.targetDate = chosen;
-                host.save(true);
-                host.refreshStatsOnly();
-                host.toast("🎯 টার্গেট তারিখ সেভ হয়েছে", "ok");
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show();
+        root.addView(reminderSection(tm, ReminderScheduler.TYPE_STUDY, "পড়ার রিমাইন্ডার", "bell"));
+        root.addView(UiHelper.spacer(ctx, 12));
+
+        root.addView(reminderSection(tm, ReminderScheduler.TYPE_STREAK, "ধারা ভাঙার আগে জানান", "fire"));
+        root.addView(UiHelper.spacer(ctx, 12));
+
+        LinearLayout dateRow = UiKit.rowCard(ctx, tm, "indigo", "calendar-check",
+            "পরীক্ষার তারিখ", UiKit.formatBnDate(s.targetDate), "chevron");
+        dateRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); pickExamDate(); });
+        root.addView(dateRow);
+
+        // ---------- অ্যাপ ----------
+        root.addView(UiKit.sectionTitle(ctx, tm, "অ্যাপ"));
+
+        LinearLayout darkRow = UiKit.rowCard(ctx, tm, "indigo", tm.isDark ? "sun" : "moon",
+            tm.isDark ? "লাইট মোড" : "ডার্ক মোড",
+            tm.isDark ? "হোয়াইট থিমে বদলান" : "রাতে চোখের আরামের জন্য", "chevron");
+        darkRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.toggleTheme(); });
+        root.addView(darkRow);
+        root.addView(UiHelper.spacer(ctx, 12));
+
+        LinearLayout routineRow = UiKit.rowCard(ctx, tm, "indigo", "calendar-day",
+            "ক্লাস রুটিন", "ক্লাস, সময় ও শিক্ষক বদলান", "chevron");
+        routineRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openRoutineEditor(); });
+        root.addView(routineRow);
+        root.addView(UiHelper.spacer(ctx, 12));
+
+        LinearLayout backupRow = UiKit.rowCard(ctx, tm, "green", "cloud-arrow-up",
+            "ব্যাকআপ", "আপনার অগ্রগতি সংরক্ষণ করুন", "chevron");
+        backupRow.setOnClickListener(v -> { backupExpanded = !backupExpanded; render(); UiHelper.buzz(ctx, 8); });
+        root.addView(backupRow);
+        if (backupExpanded) {
+            root.addView(UiHelper.spacer(ctx, 10));
+            LinearLayout bk = UiKit.cardBox(ctx, tm, 10);
+            bk.addView(miniAction(tm, "download", "ব্যাকআপ ফাইল ডাউনলোড করুন", v -> host.exportBackupFile()));
+            bk.addView(UiHelper.spacer(ctx, 8));
+            bk.addView(miniAction(tm, "upload", "ব্যাকআপ রিস্টোর করুন", v -> host.triggerImportBackup()));
+            bk.addView(UiHelper.spacer(ctx, 8));
+            bk.addView(miniAction(tm, "code", "ব্যাকআপ কোড দেখুন / কপি করুন", v -> host.openManualBackupModal()));
+            root.addView(bk);
+        }
+        root.addView(UiHelper.spacer(ctx, 12));
+
+        LinearLayout logoutRow = UiKit.rowCard(ctx, tm, "indigo",
+            loggedIn ? "arrow-right-from-bracket" : "right-to-bracket",
+            loggedIn ? "লগআউট" : "লগইন করুন",
+            loggedIn ? "অ্যাকাউন্ট থেকে বের হন" : "অ্যাকাউন্টে সাইন ইন করুন", "chevron");
+        logoutRow.setOnClickListener(v -> {
+            UiHelper.buzz(ctx, 8);
+            if (loggedIn) host.handleLogout();
+            else host.openAuthModal();
         });
-        dateRow.addView(dateField, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        dateRow.addView(UiHelper.hSpacer(ctx, 8));
-        LinearLayout dSave = btnRow(tm, "check", "বদলান", Color.WHITE, tm.brand, tm.brand);
-        dSave.setBackground(tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(ctx, 10)));
-        dSave.setPadding(UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 10));
-        dSave.setOnClickListener(v -> dateField.performClick());
-        dateRow.addView(dSave);
-        targetCard.addView(dateRow);
+        root.addView(logoutRow);
 
-        targetCard.addView(UiHelper.spacer(ctx, 14));
-        targetCard.addView(UiHelper.divider(ctx, tm.line));
-        targetCard.addView(UiHelper.spacer(ctx, 14));
+        // ---------- অ্যাকাউন্ট (preserved) ----------
+        root.addView(UiKit.sectionTitle(ctx, tm, "অ্যাকাউন্ট"));
 
-        // Revision Gap row
-        targetCard.addView(titleRow(tm, "bell", tm.amber, "ফাইনাল রিভিশন রিমাইন্ডার"));
-        targetCard.addView(UiHelper.spacer(ctx, 4));
-        targetCard.addView(UiHelper.text(ctx, "৫টি স্টেপ শেষ হওয়ার কত দিন পর রিভিশন সতর্কতা আসবে:", 11.5f, tm.txt2, Fonts.reg(ctx)));
-        targetCard.addView(UiHelper.spacer(ctx, 9));
-
-        LinearLayout revRow = UiHelper.hBox(ctx);
-        EditText revInput = new EditText(ctx);
-        revInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        revInput.setText(String.valueOf(s.revGapDays > 0 ? s.revGapDays : 7));
-        revInput.setTextColor(tm.txt);
-        revInput.setHint("যেমন: 7");
-        revInput.setHintTextColor(tm.txt3);
-        revInput.setTextSize(13.5f);
-        revInput.setTypeface(Fonts.numSemi(ctx));
-        revInput.setIncludeFontPadding(true);
-        revInput.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 10)));
-        revInput.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10));
-        revRow.addView(revInput, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        revRow.addView(UiHelper.hSpacer(ctx, 8));
-        LinearLayout rSave = btnRow(tm, "check", "সেভ", Color.WHITE, tm.brand, tm.brand);
-        rSave.setBackground(tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(ctx, 10)));
-        rSave.setPadding(UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 10));
-        rSave.setOnClickListener(v -> {
-            int days = 7;
-            try { days = Math.max(1, Math.min(60, Integer.parseInt(revInput.getText().toString().trim()))); }
-            catch (Exception ignored) {}
-            s.revGapDays = days;
-            revInput.setText(String.valueOf(days));
-            host.save(true);
-            host.refreshStatsOnly();
-            host.toast("⏰ " + SyllabusData.bn(days) + " দিন পর রিভিশন রিমাইন্ডার সেট হয়েছে!", "ok");
-        });
-        revRow.addView(rSave);
-        targetCard.addView(revRow);
-        root.addView(targetCard);
-        root.addView(UiHelper.spacer(ctx, 14));
-
-        // ---------- SECTION 3: ACCOUNT & CLOUD SYNC ----------
-        addSectionLabel(tm, "অ্যাকাউন্ট ও ক্লাউড সিঙ্ক");
-        LinearLayout accCard = UiHelper.card(ctx, tm, 15);
+        LinearLayout accCard = UiKit.cardBox(ctx, tm, 14);
         LinearLayout infoBox = UiHelper.hBox(ctx);
-        infoBox.setBackground(tm.round(tm.surface2, UiHelper.dp(ctx, 12)));
-        infoBox.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11));
-        TextView uIcon = Icons.view(ctx, loggedIn ? "user-check" : "user", 15, loggedIn ? tm.brand : tm.txt2);
-        uIcon.setBackground(tm.round(loggedIn ? tm.brandSoft : tm.surface, UiHelper.dp(ctx, 10)));
-        infoBox.addView(uIcon, UiHelper.lp(UiHelper.dp(ctx, 36), UiHelper.dp(ctx, 36)));
-        infoBox.addView(UiHelper.hSpacer(ctx, 10));
+        infoBox.addView(UiKit.iconTile(ctx, tm, loggedIn ? "green" : "indigo",
+            loggedIn ? "user-check" : "user", 16, 44));
+        infoBox.addView(UiHelper.hSpacer(ctx, 12));
         LinearLayout uTxt = UiHelper.vBox(ctx);
         uTxt.addView(UiHelper.text(ctx,
-            loggedIn ? (host.firebase().getCurrentEmail() != null ? host.firebase().getCurrentEmail() : "ইমেইল পাওয়া যায়নি")
+            loggedIn ? (host.firebase().getCurrentEmail() != null ? host.firebase().getCurrentEmail() : "ইমেইল পাওয়া যায়নি")
                      : "গেস্ট মোড (অফলাইন)",
-            12.8f, tm.txt, Fonts.bold(ctx)));
+            13.5f, tm.txt, Fonts.bold(ctx)));
+        uTxt.addView(UiHelper.spacer(ctx, 2));
         uTxt.addView(UiHelper.text(ctx,
             (host.remoteConfig() != null && !host.remoteConfig().get().cloudSyncEnabled)
                 ? "অ্যাডমিন কর্তৃক ক্লাউড সিঙ্ক সাময়িক বন্ধ (অফলাইন মোড)"
-                : (loggedIn ? "UID: " + host.firebase().getCurrentUid() : "ডেটা সরাসরি ফোনের মেমোরিতে সংরক্ষিত"),
-            10.8f, tm.txt2, Fonts.reg(ctx)));
+                : (loggedIn ? "ক্লাউড সিঙ্ক চালু আছে" : "ডেটা সরাসরি ফোনের মেমোরিতে সংরক্ষিত"),
+            11.5f, tm.txt2, Fonts.reg(ctx)));
         infoBox.addView(uTxt, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         accCard.addView(infoBox);
-        accCard.addView(UiHelper.spacer(ctx, 11));
 
         if (loggedIn) {
-            accCard.addView(UiHelper.text(ctx, "পাসওয়ার্ড পরিবর্তন করুন", 12, tm.txt2, Fonts.semi(ctx)));
-            accCard.addView(UiHelper.spacer(ctx, 6));
+            accCard.addView(UiHelper.spacer(ctx, 14));
+            accCard.addView(UiHelper.text(ctx, "পাসওয়ার্ড পরিবর্তন করুন", 12.5f, tm.txt2, Fonts.semi(ctx)));
+            accCard.addView(UiHelper.spacer(ctx, 7));
             LinearLayout pwRow = UiHelper.hBox(ctx);
             EditText pwInput = new EditText(ctx);
             pwInput.setHint("নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)");
             pwInput.setHintTextColor(tm.txt3);
             pwInput.setTextColor(tm.txt);
-            pwInput.setTextSize(12.5f);
+            pwInput.setTextSize(13f);
             pwInput.setTypeface(Fonts.reg(ctx));
-            pwInput.setIncludeFontPadding(true);
             pwInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            pwInput.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 10)));
-            pwInput.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 9), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 9));
+            pwInput.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 12)));
+            int pp = UiHelper.dp(ctx, 12);
+            pwInput.setPadding(pp, pp, pp, pp);
             pwRow.addView(pwInput, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             pwRow.addView(UiHelper.hSpacer(ctx, 8));
-
-            TextView pwBtn = UiHelper.text(ctx, "আপডেট", 12, Color.WHITE, Fonts.bold(ctx));
-            pwBtn.setBackground(tm.round(tm.brand, UiHelper.dp(ctx, 10)));
-            pwBtn.setPadding(UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 10));
+            TextView pwBtn = UiHelper.text(ctx, "আপডেট", 13f, tm.onAmber, Fonts.bold(ctx));
+            pwBtn.setGravity(Gravity.CENTER);
+            pwBtn.setBackground(tm.amberBtnBg(UiHelper.dp(ctx, 12)));
+            pwBtn.setPadding(UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 12));
             pwBtn.setOnClickListener(v -> host.handleChangePassword(pwInput.getText().toString().trim()));
             pwRow.addView(pwBtn);
             accCard.addView(pwRow);
-            accCard.addView(UiHelper.spacer(ctx, 10));
-
-            LinearLayout loBtn = btnRow(tm, "arrow-right-from-bracket", "লগআউট করুন", tm.rose,
-                ThemeManager.withAlpha(tm.rose, 22), ThemeManager.withAlpha(tm.rose, 100));
-            loBtn.setOnClickListener(v -> host.handleLogout());
-            accCard.addView(loBtn);
-        } else {
-            LinearLayout loginBtn = btnRow(tm, "right-to-bracket", "লগইন / নতুন অ্যাকাউন্ট তৈরি করুন", Color.WHITE, tm.brand, tm.brand);
-            loginBtn.setBackground(tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(ctx, 11)));
-            loginBtn.setOnClickListener(v -> host.openAuthModal());
-            accCard.addView(loginBtn);
         }
         root.addView(accCard);
-        root.addView(UiHelper.spacer(ctx, 14));
+        root.addView(UiHelper.spacer(ctx, 12));
 
-        // ---------- SECTION 4: BACKUP & DATA ----------
-        addSectionLabel(tm, "ব্যাকআপ ও ডেটা নিয়ন্ত্রণ");
-        LinearLayout bkCard = UiHelper.card(ctx, tm, 15);
-        LinearLayout bkRow = UiHelper.hBox(ctx);
-        LinearLayout expBtn = btnRow(tm, "download", "ডাউনলোড", tm.txt, tm.surface2, tm.line);
-        expBtn.setOnClickListener(v -> host.exportBackupFile());
-        bkRow.addView(expBtn, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        bkRow.addView(UiHelper.hSpacer(ctx, 8));
-        LinearLayout impBtn = btnRow(tm, "upload", "রিস্টোর", tm.txt, tm.surface2, tm.line);
-        impBtn.setOnClickListener(v -> host.triggerImportBackup());
-        bkRow.addView(impBtn, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        bkCard.addView(bkRow);
-        bkCard.addView(UiHelper.spacer(ctx, 8));
+        AcademicProfile ap = s.academic;
+        String clsBn = CurriculumRepository.getClassBnName(ap != null ? ap.classLevel : "hsc");
+        String grpStr = (ap != null && CurriculumRepository.classHasGroups(ap.classLevel))
+            ? " • " + CurriculumRepository.getGroupLabel(ap.group) : "";
+        LinearLayout acadRow = UiKit.rowCard(ctx, tm, "indigo", "graduation-cap",
+            "ক্লাস, বিভাগ ও সাবজেক্ট বদলান",
+            clsBn + grpStr + " • " + SyllabusData.bn(host.totalChapters()) + "টি অধ্যায়", "chevron");
+        acadRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openOnboardingWizard(); });
+        root.addView(acadRow);
 
-        LinearLayout copyBtn = btnRow(tm, "code", "ব্যাকআপ কোড দেখুন / কপি করুন", tm.txt, tm.surface2, tm.line);
-        copyBtn.setOnClickListener(v -> host.openManualBackupModal());
-        bkCard.addView(copyBtn);
-        bkCard.addView(UiHelper.spacer(ctx, 8));
+        // ---------- ডেটা (preserved) ----------
+        root.addView(UiKit.sectionTitle(ctx, tm, "ডেটা"));
+        LinearLayout resetRow = UiKit.rowCard(ctx, tm, "rose", "trash-can",
+            "সব প্রগ্রেস রিসেট করুন", "সাবধান — একবার করলে ফেরানো যাবে না", "chevron");
+        resetRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openResetConfirmModal(); });
+        root.addView(resetRow);
 
-        LinearLayout rstBtn = btnRow(tm, "trash-can", "সব প্রগ্রেস রিসেট করুন", tm.rose,
-            ThemeManager.withAlpha(tm.rose, 20), ThemeManager.withAlpha(tm.rose, 100));
-        rstBtn.setOnClickListener(v -> host.openResetConfirmModal());
-        bkCard.addView(rstBtn);
-        root.addView(bkCard);
-        root.addView(UiHelper.spacer(ctx, 14));
-
-        // ---------- SECTION 5: ABOUT & AUTHOR (Real Cropped Portrait!) ----------
-        addSectionLabel(tm, "অ্যাপ সম্পর্কে ও নির্মাতা");
-        LinearLayout aboutCard = UiHelper.card(ctx, tm, 15);
+        // ---------- অ্যাপ সম্পর্কে (preserved) ----------
+        root.addView(UiKit.sectionTitle(ctx, tm, "অ্যাপ সম্পর্কে"));
+        LinearLayout aboutCard = UiKit.cardBox(ctx, tm, 14);
         LinearLayout abBox = UiHelper.hBox(ctx);
-        abBox.setBackground(tm.round(tm.surface2, UiHelper.dp(ctx, 12)));
-        abBox.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11));
-
         int avSize = UiHelper.dp(ctx, 48);
         FrameLayout avRing = new FrameLayout(ctx);
-        avRing.setBackground(tm.circle(tm.surface, tm.brand, UiHelper.dp(ctx, 2)));
+        avRing.setBackground(tm.circle(tm.surface, tm.line, UiHelper.dp(ctx, 1)));
         ImageView avImg = new ImageView(ctx);
         Bitmap ab = UiHelper.loadAssetBitmap(ctx, "images/author.jpg");
-        if (ab != null) avImg.setImageBitmap(UiHelper.toCircularBitmap(ab, avSize));
+        if (ab != null) avImg.setImageBitmap(UiHelper.toCircularBitmap(ab, UiHelper.dp(ctx, 44)));
         avRing.addView(avImg, new FrameLayout.LayoutParams(UiHelper.dp(ctx, 44), UiHelper.dp(ctx, 44), Gravity.CENTER));
         abBox.addView(avRing, UiHelper.lp(avSize, avSize));
         abBox.addView(UiHelper.hSpacer(ctx, 12));
-
         LinearLayout abInfo = UiHelper.vBox(ctx);
         String authorName = (host.remoteConfig() != null && host.remoteConfig().get().authorName != null)
             ? host.remoteConfig().get().authorName : "শাহিন শাজী (Sahin Shazi)";
-        abInfo.addView(UiHelper.text(ctx, authorName, 14f, tm.txt, Fonts.bold(ctx)));
-        abInfo.addView(UiHelper.text(ctx, "Creator & Developer • Study Master v2.2.0", 11.2f, tm.brand, Fonts.semi(ctx)));
+        abInfo.addView(UiHelper.text(ctx, authorName, 14.5f, tm.txt, Fonts.bold(ctx)));
+        abInfo.addView(UiHelper.spacer(ctx, 2));
+        abInfo.addView(UiHelper.text(ctx, "Creator & Developer • Study Master v2.5.0", 11.5f, tm.brand, Fonts.semi(ctx)));
         abBox.addView(abInfo, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         aboutCard.addView(abBox);
-        aboutCard.addView(UiHelper.spacer(ctx, 10));
-
-        LinearLayout guideBtn = btnRow(tm, "book-open", "ওয়েলকাম গাইড ও ব্যবহারবিধি দেখুন", tm.brand,
-            tm.brandSoft, ThemeManager.withAlpha(tm.brand, 110));
-        guideBtn.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openWelcomeGuide(); });
-        aboutCard.addView(guideBtn);
         root.addView(aboutCard);
+        root.addView(UiHelper.spacer(ctx, 12));
+
+        LinearLayout guideRow = UiKit.rowCard(ctx, tm, "indigo", "book-open",
+            "ওয়েলকাম গাইড", "ব্যবহারবিধি দেখুন", "chevron");
+        guideRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openWelcomeGuide(); });
+        root.addView(guideRow);
+
+        boolean supEnabled = host.remoteConfig() == null || host.remoteConfig().get().support == null
+            || host.remoteConfig().get().support.enabled;
+        if (supEnabled) {
+            root.addView(UiKit.sectionTitle(ctx, tm, "সাহায্য"));
+            LinearLayout supRow = UiKit.rowCard(ctx, tm, "indigo", "headset",
+                "যোগাযোগ সাপোর্ট", "সাহায্য ও সাপোর্ট পেজ খুলুন", "chevron");
+            supRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openScreen("support"); });
+            root.addView(supRow);
+        }
     }
 
-    private void addSectionLabel(ThemeManager tm, String label) {
-        TextView tv = UiHelper.text(ctx, label, 12, tm.txt2, Fonts.bold(ctx));
-        tv.setPadding(UiHelper.dp(ctx, 4), UiHelper.dp(ctx, 2), 0, UiHelper.dp(ctx, 7));
-        root.addView(tv);
+    private LinearLayout switchRow(ThemeManager tm, String kind, String icon, String title, String sub,
+                                   boolean on, View.OnClickListener switchClick, View.OnClickListener rowClick) {
+        LinearLayout row = UiHelper.hBox(ctx);
+        row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 22)));
+        row.setElevation(0);
+        int px = UiHelper.dp(ctx, 14);
+        row.setPadding(px, UiHelper.dp(ctx, 13), px, UiHelper.dp(ctx, 13));
+        row.addView(UiKit.iconTile(ctx, tm, kind, icon, 19, 48));
+        row.addView(UiHelper.hSpacer(ctx, 12));
+        LinearLayout col = UiHelper.vBox(ctx);
+        col.addView(UiHelper.text(ctx, title, 15.5f, tm.txt, Fonts.bold(ctx)));
+        col.addView(UiHelper.spacer(ctx, 2));
+        col.addView(UiHelper.text(ctx, sub, 12, tm.txt2, Fonts.reg(ctx)));
+        row.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        FrameLayout sw = UiKit.switchUi(ctx, tm, on);
+        sw.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); switchClick.onClick(v); });
+        row.addView(sw);
+        row.setOnClickListener(rowClick);
+        return row;
     }
 
-    private LinearLayout titleRow(ThemeManager tm, String icon, int icCol, String title) {
+    private LinearLayout miniAction(ThemeManager tm, String icon, String label, View.OnClickListener click) {
         LinearLayout r = UiHelper.hBox(ctx);
-        r.addView(Icons.view(ctx, icon, 13.5f, icCol));
-        r.addView(UiHelper.hSpacer(ctx, 7));
-        r.addView(UiHelper.text(ctx, title, 13.5f, tm.txt, Fonts.bold(ctx)));
+        r.setBackground(tm.round(tm.surface2, UiHelper.dp(ctx, 14)));
+        int p = UiHelper.dp(ctx, 12);
+        r.setPadding(p, p, p, p);
+        r.addView(Icons.view(ctx, icon, 14, tm.txt));
+        r.addView(UiHelper.hSpacer(ctx, 10));
+        r.addView(UiHelper.text(ctx, label, 13f, tm.txt, Fonts.bold(ctx)),
+            UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r.addView(Icons.view(ctx, "chevron-right", 12, tm.txt3));
+        r.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); click.onClick(v); });
         return r;
     }
 
-    private LinearLayout btnRow(ThemeManager tm, String icon, String label, int fg, int bg, int border) {
-        LinearLayout b = UiHelper.hBox(ctx);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(tm.roundBorder(bg, border, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 11)));
-        b.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11));
-        b.addView(Icons.view(ctx, icon, 12.5f, fg));
-        b.addView(UiHelper.hSpacer(ctx, 7));
-        b.addView(UiHelper.text(ctx, label, 12.5f, fg, Fonts.bold(ctx)));
-        return b;
+    private LinearLayout reminderSection(ThemeManager tm, String type, String title, String icon) {
+        boolean expanded = ReminderScheduler.TYPE_STUDY.equals(type) ? studyRemExpanded : streakRemExpanded;
+        List<ReminderScheduler.Item> items = ReminderScheduler.loadItems(host.storage(), type);
+        StringBuilder sub = new StringBuilder();
+        int onCount = 0;
+        for (ReminderScheduler.Item it : items) {
+            if (!it.on) continue;
+            onCount++;
+            if (onCount <= 2) {
+                if (sub.length() > 0) sub.append(" • ");
+                sub.append(UiKit.bnTimeOfDay(it.h, it.m));
+            }
+        }
+        String subText = onCount == 0 ? "বন্ধ আছে — ট্যাপ করে সময় সেট করুন"
+            : sub.toString() + (onCount > 2 ? " • আরও " + SyllabusData.bn(onCount - 2) + "টি" : "");
+
+        LinearLayout wrap = UiHelper.vBox(ctx);
+        wrap.setClipChildren(false);
+        LinearLayout head = UiHelper.hBox(ctx);
+        head.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 18)));
+        head.setClipToOutline(true);
+        head.setElevation(0);
+        int px = UiHelper.dp(ctx, 14);
+        head.setPadding(px, UiHelper.dp(ctx, 13), px, UiHelper.dp(ctx, 13));
+        head.addView(UiKit.iconTile(ctx, tm, "amber", icon, 19, 48));
+        head.addView(UiHelper.hSpacer(ctx, 12));
+        LinearLayout col = UiHelper.vBox(ctx);
+        col.addView(UiHelper.text(ctx, title, 15.5f, tm.txt, Fonts.bold(ctx)));
+        col.addView(UiHelper.spacer(ctx, 2));
+        col.addView(UiHelper.text(ctx, subText, 12, tm.txt2, Fonts.reg(ctx)));
+        head.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(Icons.view(ctx, expanded ? "chevron-down" : "chevron-right", 14, tm.txt));
+        head.setOnClickListener(v -> {
+            if (ReminderScheduler.TYPE_STUDY.equals(type)) studyRemExpanded = !studyRemExpanded;
+            else streakRemExpanded = !streakRemExpanded;
+            render();
+            UiHelper.buzz(ctx, 8);
+        });
+        wrap.addView(head);
+
+        if (expanded) {
+            wrap.addView(UiHelper.spacer(ctx, 10));
+            LinearLayout card = UiKit.cardBox(ctx, tm, 12);
+            for (int i = 0; i < items.size(); i++) {
+                final int idx = i;
+                final ReminderScheduler.Item it = items.get(i);
+                LinearLayout row = UiHelper.hBox(ctx);
+                row.setBackground(tm.round(tm.surface2, UiHelper.dp(ctx, 12)));
+                int rp = UiHelper.dp(ctx, 10);
+                row.setPadding(rp, rp, rp, rp);
+                TextView timeTv = UiHelper.text(ctx, UiKit.bnTimeOfDay(it.h, it.m), 14, tm.txt, Fonts.bold(ctx));
+                timeTv.setOnClickListener(v -> editReminderTime(type, idx));
+                row.addView(timeTv, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                FrameLayout sw = UiKit.switchUi(ctx, tm, it.on);
+                sw.setOnClickListener(v -> {
+                    ReminderScheduler.setItemOn(ctx, host.storage(), type, idx, !it.on);
+                    render();
+                    UiHelper.buzz(ctx, 8);
+                });
+                row.addView(sw);
+                row.addView(UiHelper.hSpacer(ctx, 6));
+                TextView del = Icons.view(ctx, "trash", 13, tm.rose);
+                del.setPadding(UiHelper.dp(ctx, 6), UiHelper.dp(ctx, 6), UiHelper.dp(ctx, 6), UiHelper.dp(ctx, 6));
+                del.setOnClickListener(v -> {
+                    ReminderScheduler.removeItem(ctx, host.storage(), type, idx);
+                    host.toast("রিমাইন্ডার সরানো হয়েছে", "info");
+                    render();
+                });
+                row.addView(del);
+                card.addView(row);
+                if (i < items.size() - 1) card.addView(UiHelper.spacer(ctx, 8));
+            }
+            if (!items.isEmpty()) card.addView(UiHelper.spacer(ctx, 10));
+            LinearLayout addBtn = UiHelper.hBox(ctx);
+            addBtn.setGravity(Gravity.CENTER);
+            addBtn.setBackground(tm.amberBtnBg(UiHelper.dp(ctx, 12)));
+            addBtn.setClipToOutline(true);
+            addBtn.addView(Icons.view(ctx, "plus", 13, tm.onAmber));
+            addBtn.addView(UiHelper.hSpacer(ctx, 7));
+            addBtn.addView(UiHelper.text(ctx, "নতুন সময় যোগ করুন", 13.5f, tm.onAmber, Fonts.bold(ctx)));
+            addBtn.setOnClickListener(v -> {
+                Calendar now = Calendar.getInstance();
+                new TimePickerDialog(ctx, (tv, hh, mm) -> {
+                    ReminderScheduler.addItem(ctx, host.storage(), type, hh, mm);
+                    host.toast("রিমাইন্ডার যোগ হয়েছে: " + UiKit.bnTimeOfDay(hh, mm), "ok");
+                    render();
+                }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show();
+            });
+            card.addView(addBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(ctx, 44)));
+            card.addView(UiHelper.spacer(ctx, 9));
+            card.addView(UiHelper.text(ctx,
+                "পড়া শুরু না করা পর্যন্ত প্রতি ১৫ মিনিটে নতুন বার্তা দিয়ে মনে করিয়ে দেওয়া হবে।",
+                11.5f, tm.txt2, Fonts.reg(ctx)));
+            wrap.addView(card);
+        }
+        return wrap;
+    }
+
+    private void editReminderTime(String type, int idx) {
+        List<ReminderScheduler.Item> items = ReminderScheduler.loadItems(host.storage(), type);
+        if (idx < 0 || idx >= items.size()) return;
+        ReminderScheduler.Item it = items.get(idx);
+        new TimePickerDialog(ctx, (v, hh, mm) -> {
+            ReminderScheduler.setItemTime(ctx, host.storage(), type, idx, hh, mm);
+            host.toast("সময় সেট হয়েছে: " + UiKit.bnTimeOfDay(hh, mm), "ok");
+            render();
+        }, it.h, it.m, true).show();
+    }
+
+    private void pickExamDate() {
+        AppState s = host.state();
+        Calendar cal = Calendar.getInstance();
+        try {
+            String[] parts = s.targetDate.split("-");
+            cal.set(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) - 1, Integer.parseInt(parts[2]));
+        } catch (Exception ignored) {}
+        new DatePickerDialog(ctx, (dp, y, mo, d) -> {
+            s.targetDate = String.format(Locale.US, "%04d-%02d-%02d", y, mo + 1, d);
+            host.save(true);
+            host.refreshStatsOnly();
+            host.toast("পরীক্ষার তারিখ সেভ হয়েছে", "ok");
+            render();
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private void showDailyGoalDialog() {
+        ThemeManager tm = host.theme();
+        AppState s = host.state();
+        int current = s.dailyGoalMinutes > 0 ? s.dailyGoalMinutes : 120;
+        Dialog d = new Dialog(ctx);
+        LinearLayout box = UiKit.cardBox(ctx, tm, 18);
+        box.addView(UiHelper.text(ctx, "দৈনিক লক্ষ্য", 17, tm.txt, Fonts.bold(ctx)));
+        box.addView(UiHelper.spacer(ctx, 4));
+        box.addView(UiHelper.text(ctx, "প্রতিদিন কত মিনিট পড়তে চান?", 12.5f, tm.txt2, Fonts.reg(ctx)));
+        box.addView(UiHelper.spacer(ctx, 12));
+        int[] options = {30, 60, 90, 120, 150, 180, 240};
+        for (final int opt : options) {
+            LinearLayout row = UiHelper.hBox(ctx);
+            boolean sel = opt == current;
+            row.setBackground(sel ? tm.round(tm.tileGreenBg, UiHelper.dp(ctx, 12))
+                : tm.round(Color.TRANSPARENT, UiHelper.dp(ctx, 12)));
+            int p = UiHelper.dp(ctx, 12);
+            row.setPadding(p, p, p, p);
+            row.addView(UiHelper.text(ctx, SyllabusData.bn(opt) + " মিনিট", 14f,
+                sel ? tm.tileGreenIcon : tm.txt, sel ? Fonts.bold(ctx) : Fonts.semi(ctx)),
+                UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            if (sel) row.addView(Icons.view(ctx, "check", 13, tm.tileGreenIcon));
+            row.setOnClickListener(v -> {
+                s.dailyGoalMinutes = opt;
+                host.save(true);
+                d.dismiss();
+                host.toast("দৈনিক লক্ষ্য " + SyllabusData.bn(opt) + " মিনিট সেট হয়েছে", "ok");
+                render();
+            });
+            box.addView(row);
+        }
+        d.setContentView(box);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            d.getWindow().setLayout(UiHelper.dp(ctx, 320), android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        d.show();
     }
 }

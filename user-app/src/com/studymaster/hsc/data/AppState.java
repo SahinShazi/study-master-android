@@ -153,6 +153,7 @@ public class AppState {
     public String streakDate = null;
     public String targetDate = "2026-06-30";
     public int revGapDays = 7;
+    public int dailyGoalMinutes = 120;
     public String theme = "dark";
     public String focusChapterId = "";
     public long rev = 0;
@@ -254,6 +255,7 @@ public class AppState {
         o.put("streakDate", streakDate == null ? JSONObject.NULL : streakDate);
         o.put("targetDate", targetDate == null ? "2026-06-30" : targetDate);
         o.put("revGapDays", revGapDays > 0 ? revGapDays : 7);
+        o.put("dailyGoalMinutes", dailyGoalMinutes > 0 ? dailyGoalMinutes : 120);
         o.put("theme", theme == null ? "dark" : theme);
         o.put("focusChapterId", focusChapterId == null ? "" : focusChapterId);
         o.put("rev", rev);
@@ -311,6 +313,8 @@ public class AppState {
         s.targetDate = (td == null || td.isEmpty() || "null".equals(td)) ? "2026-06-30" : td;
         s.revGapDays = o.optInt("revGapDays", 7);
         if (s.revGapDays <= 0) s.revGapDays = 7;
+        s.dailyGoalMinutes = o.optInt("dailyGoalMinutes", 120);
+        if (s.dailyGoalMinutes <= 0) s.dailyGoalMinutes = 120;
         String th = o.optString("theme", "dark");
         s.theme = ("light".equals(th)) ? "light" : "dark";
         s.focusChapterId = o.optString("focusChapterId", "");
@@ -421,6 +425,7 @@ public class AppState {
         if (!localNewer) {
             if (remote.targetDate != null && !remote.targetDate.isEmpty()) this.targetDate = remote.targetDate;
             if (remote.revGapDays > 0) this.revGapDays = remote.revGapDays;
+            if (remote.dailyGoalMinutes > 0) this.dailyGoalMinutes = remote.dailyGoalMinutes;
             if (remote.focusChapterId != null && !remote.focusChapterId.isEmpty()) this.focusChapterId = remote.focusChapterId;
         }
         this.rev = Math.max(this.rev, remote.rev) + 1;

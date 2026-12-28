@@ -494,6 +494,71 @@ public class AdminFirebaseApi {
         });
     }
 
+    // ---------- STUDY ROOM MODERATION ----------
+    public void fetchStudyRoom(Callback<java.util.List<AdminModels.RoomPresence>> cb) {
+        executor.execute(() -> {
+            try {
+                String raw = httpRaw("GET", RTDB_URL + "/study_room.json", null);
+                java.util.List<AdminModels.RoomPresence> out = new java.util.ArrayList<>();
+                if (raw != null && !raw.trim().isEmpty() && !"null".equals(raw.trim())) {
+                    JSONObject root = new JSONObject(raw);
+                    long now = System.currentTimeMillis();
+                    java.util.Iterator<String> keys = root.keys();
+                    while (keys.hasNext()) {
+                        String uid = keys.next();
+                        JSONObject o = root.optJSONObject(uid);
+                        if (o == null) continue;
+                        long upd = o.optLong("updatedAt", 0);
+                        if (upd > 0 && now - upd > 3 * 60 * 1000L) continue;
+                        AdminModels.RoomPresence pr = new AdminModels.RoomPresence();
+                        pr.uid = uid;
+                        pr.name = o.optString("name", "শিক্ষার্থী");
+                        pr.subject = o.optString("subject", "");
+                        pr.chapter = o.optString("chapter", "");
+                        pr.state = o.optString("state", "");
+                        pr.since = o.optLong("since", upd);
+                        pr.updatedAt = upd;
+                        out.add(pr);
+                    }
+                }
+                java.util.Collections.sort(out, (x, y) -> Long.compare(x.since, y.since));
+                postOk(cb, out);
+            } catch (Exception e) {
+                postOk(cb, new java.util.ArrayList<>());
+            }
+        });
+    }
+
+    public void deletePresence(String uid, Callback<Boolean> cb) {
+        executor.execute(() -> {
+            try {
+                httpRaw("DELETE", RTDB_URL + "/study_room/" + uid + ".json", null);
+                postOk(cb, true);
+            } catch (Exception e) {
+                postErr(cb, "Kick ব্যর্থ: " + e.getMessage());
+            }
+        });
+    }
+
+    public void lookupFriendCode(String codeRaw, Callback<String> cb) {
+        executor.execute(() -> {
+            try {
+                String code = codeRaw == null ? "" : codeRaw.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+                if (code.length() < 4) { postErr(cb, "সঠিক কোড দিন"); return; }
+                String raw = httpRaw("GET", RTDB_URL + "/friend_codes/" + code + ".json", null);
+                if (raw == null || raw.trim().isEmpty() || "null".equals(raw.trim())) {
+                    postErr(cb, "এই কোডের কোনো শিক্ষার্থী পাওয়া যায়নি");
+                    return;
+                }
+                String uid = new JSONObject(raw).optString("uid", "");
+                if (uid.isEmpty()) postErr(cb, "এই কোডের কোনো শিক্ষার্থী পাওয়া যায়নি");
+                else postOk(cb, uid);
+            } catch (Exception e) {
+                postErr(cb, "এই কোডের কোনো শিক্ষার্থী পাওয়া যায়নি");
+            }
+        });
+    }
+
     // ---------- HTTP ----------
     private String httpRaw(String method, String urlStr, String body) throws Exception {
         java.net.HttpURLConnection conn = null;

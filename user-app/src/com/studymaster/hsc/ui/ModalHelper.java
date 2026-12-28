@@ -178,12 +178,12 @@ public class ModalHelper {
         cardFrame.addView(cardInner, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
 
-        // Top Gradient Banner: linear-gradient(135deg, #12664f, #287986)
+        // Top Gradient Banner (mockup indigo hero gradient)
         LinearLayout banner = UiHelper.vBox(ctx);
         banner.setGravity(Gravity.CENTER_HORIZONTAL);
         banner.setBackground(new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            new int[] { Color.parseColor("#12664f"), Color.parseColor("#287986") }
+            new int[] { tm.heroStart, tm.heroMid, tm.heroEnd }
         ));
         banner.setPadding(UiHelper.dp(ctx, 20), UiHelper.dp(ctx, 24), UiHelper.dp(ctx, 20), UiHelper.dp(ctx, 42));
 

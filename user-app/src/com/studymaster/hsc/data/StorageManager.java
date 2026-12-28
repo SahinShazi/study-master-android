@@ -94,6 +94,14 @@ public class StorageManager {
     public String getAuthRefreshToken() { return prefs.getString(KEY_AUTH_REFRESH_TOKEN, null); }
     public long getAuthExpiresAt() { return prefs.getLong(KEY_AUTH_EXPIRES_AT, 0L); }
 
+    // Generic local prefs (redesigned screens: exams, results, attendance, reminders)
+    public String getPrefString(String key, String def) { return prefs.getString(key, def); }
+    public void putPrefString(String key, String v) { prefs.edit().putString(key, v).apply(); }
+    public boolean getPrefBoolean(String key, boolean def) { return prefs.getBoolean(key, def); }
+    public void putPrefBoolean(String key, boolean v) { prefs.edit().putBoolean(key, v).apply(); }
+    public int getPrefInt(String key, int def) { return prefs.getInt(key, def); }
+    public void putPrefInt(String key, int v) { prefs.edit().putInt(key, v).apply(); }
+
     public boolean hasSeenWelcome() { return prefs.getBoolean(KEY_WELCOME_SEEN, false); }
     public void setSeenWelcome(boolean seen) { prefs.edit().putBoolean(KEY_WELCOME_SEEN, seen).apply(); }
 
