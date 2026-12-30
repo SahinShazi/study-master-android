@@ -55,7 +55,9 @@ public class MainActivity extends Activity {
     private List<AdminModels.UserRecord> users = new ArrayList<>();
     private List<AdminModels.AdminAccount> admins = new ArrayList<>();
     private AdminModels.AppConfig appConfig = new AdminModels.AppConfig();
+    private static final String CURR_CACHE_FILE = "admin_curriculum_cache.json";
     private JSONObject curriculumJson = null;
+    private JSONObject editingSubject = null;
 
     private int currentTab = 0;
     private String userFilter = "all";
@@ -66,7 +68,7 @@ public class MainActivity extends Activity {
     private AdminModels.UserRecord detailUser = null;
     private int contentMode = 0;
     private int controlMode = 0;
-    private String currGroup = "science";
+    private String currGroup = "all";
     private int routineDay = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK) - 1;
     private long lastBackMs = 0;
     private boolean annOn, maintOn, forceOn, featRtOn, featTmOn, featClOn, supOn = true, rePushOn = false;
@@ -98,7 +100,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         api = new AdminFirebaseApi(this);
         tm = new ThemeManager(api.getTheme());
-        loadBundledCurriculum();
+        loadCachedCurriculum();
 
         if (!api.isLoggedIn()) {
             showLoginScreen();
@@ -108,13 +110,23 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void loadBundledCurriculum() {
-        try (InputStream is = getAssets().open("curriculum/nctb_curriculum.json");
+    private void loadCachedCurriculum() {
+        java.io.File f = new java.io.File(getFilesDir(), CURR_CACHE_FILE);
+        if (!f.exists()) return;
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(f);
              ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[8192];
             int r;
-            while ((r = is.read(buf)) != -1) bos.write(buf, 0, r);
-            curriculumJson = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            while ((r = fis.read(buf)) != -1) bos.write(buf, 0, r);
+            JSONObject obj = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            if (obj.has("subjects")) curriculumJson = obj;
+        } catch (Exception ignored) {}
+    }
+
+    private void saveCachedCurriculum() {
+        if (curriculumJson == null) return;
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(new java.io.File(getFilesDir(), CURR_CACHE_FILE))) {
+            fos.write(curriculumJson.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {}
     }
 
@@ -365,6 +377,7 @@ public class MainActivity extends Activity {
             @Override public void onSuccess(JSONObject obj) {
                 if (obj != null && obj.has("subjects")) {
                     curriculumJson = obj;
+                    saveCachedCurriculum();
                     if (currentTab == 2) renderCurrentTab();
                 }
             }
@@ -390,6 +403,7 @@ public class MainActivity extends Activity {
             else renderUsers(body);
         } else if (currentTab == 2) {
             if (contentMode == 1) renderRoutinePage(body);
+            else if (contentMode == 2 && editingSubject != null) renderSubjectEditorPage(body, editingSubject);
             else renderSyllabusPage(body);
         } else {
             switch (controlMode) {
@@ -1670,11 +1684,26 @@ public class MainActivity extends Activity {
     private boolean currGroupMatches(JSONObject s) {
         String g = s.optString("group", "");
         String id = s.optString("id", "");
+        if ("all".equals(currGroup)) return true;
+        if ("optional".equals(currGroup)) return "optional".equals(g);
+        if ("religion".equals(currGroup)) return "religion".equals(g);
         if ("common".equals(g)) return true;
-        if ("science".equals(currGroup)) return "science".equals(g) || id.startsWith("bio");
-        if ("business".equals(currGroup)) return "business".equals(g) || id.startsWith("econ");
-        if ("humanities".equals(currGroup)) return "humanities".equals(g) || "religion".equals(g);
+        if ("science".equals(currGroup)) return "science".equals(g) || "optional".equals(g) || id.startsWith("bio");
+        if ("business".equals(currGroup)) return "business".equals(g) || "optional".equals(g) || id.startsWith("econ");
+        if ("humanities".equals(currGroup)) return "humanities".equals(g) || "optional".equals(g) || "religion".equals(g);
         return true;
+    }
+
+    private String subjectClassBadge(JSONObject s) {
+        JSONArray cl = s.optJSONArray("classes");
+        if (cl == null || cl.length() == 0) return "";
+        String c = cl.optString(0, "");
+        if ("c6".equals(c)) return "৬ষ্ঠ";
+        if ("c7".equals(c)) return "৭ম";
+        if ("c8".equals(c)) return "৮ম";
+        if ("ssc".equals(c)) return "SSC";
+        if ("hsc".equals(c)) return "HSC";
+        return c;
     }
 
     private String toLatinDigits(String s) {
@@ -1691,8 +1720,17 @@ public class MainActivity extends Activity {
         body.addView(UiKit.screenHeader(this, tm, "সিলেবাস পাবলিশ", "বিষয় ও অধ্যায় সম্পাদনা"));
         body.addView(UiHelper.spacer(this, 14));
 
+        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = UiHelper.hBox(this);
-        String[][] gDefs = {{"science", "বিজ্ঞান"}, {"business", "ব্যবসায়"}, {"humanities", "মানবিক"}};
+        String[][] gDefs = {
+            {"all", "সব"},
+            {"science", "বিজ্ঞান"},
+            {"business", "ব্যবসায়"},
+            {"humanities", "মানবিক"},
+            {"optional", "ঐচ্ছিক"},
+            {"religion", "ধর্ম"}
+        };
         for (String[] gd : gDefs) {
             final String gk = gd[0];
             TextView ch = UiKit.chip(this, tm, gd[1], gk.equals(currGroup));
@@ -1700,7 +1738,8 @@ public class MainActivity extends Activity {
             chips.addView(ch);
             chips.addView(UiHelper.hSpacer(this, 8));
         }
-        body.addView(chips);
+        chipScroll.addView(chips);
+        body.addView(chipScroll);
         body.addView(UiHelper.spacer(this, 14));
 
         JSONArray subjects = curriculumJson != null ? curriculumJson.optJSONArray("subjects") : null;
@@ -1734,13 +1773,17 @@ public class MainActivity extends Activity {
             if (subjects == null) return;
             String q = currQuery.trim().toLowerCase();
             int shown = 0;
-            for (int i = 0; i < subjects.length() && shown < 25; i++) {
+            for (int i = 0; i < subjects.length() && shown < 200; i++) {
                 final int idx = i;
                 final JSONObject s = subjects.optJSONObject(i);
                 if (s == null) continue;
                 if (!currGroupMatches(s)) continue;
                 String sname = s.optString("subject", "");
-                if (!q.isEmpty() && !sname.toLowerCase().contains(q)) continue;
+                String cBadge = subjectClassBadge(s);
+                String tagStr = s.optString("tag", "");
+                if (!q.isEmpty() && !sname.toLowerCase().contains(q)
+                        && !cBadge.toLowerCase().contains(q)
+                        && !tagStr.toLowerCase().contains(q)) continue;
                 shown++;
                 JSONArray chs = s.optJSONArray("chapters");
                 LinearLayout row = UiHelper.hBox(this);
@@ -1749,19 +1792,20 @@ public class MainActivity extends Activity {
                 row.setClipChildren(false);
                 int px = UiHelper.dp(this, 14);
                 row.setPadding(px, UiHelper.dp(this, 13), px, UiHelper.dp(this, 13));
-                row.addView(UiKit.iconTile(this, tm, "indigo", "book-open", 19, 48));
+                row.addView(UiKit.iconTile(this, tm, "indigo", s.optString("icon", "book-open"), 19, 48));
                 row.addView(UiHelper.hSpacer(this, 12));
                 LinearLayout inf = UiHelper.vBox(this);
                 inf.addView(UiHelper.text(this, sname, 15.5f, tm.txt, Fonts.bold(this)));
                 inf.addView(UiHelper.spacer(this, 2));
-                inf.addView(UiHelper.text(this,
-                    AdminModels.bn(chs != null ? chs.length() : 0) + "টি অধ্যায়",
-                    12, tm.txt2, Fonts.reg(this)));
+                String subMeta = (cBadge.isEmpty() ? "" : cBadge + " • ")
+                    + AdminModels.bn(chs != null ? chs.length() : 0) + "টি অধ্যায়"
+                    + (tagStr.isEmpty() ? "" : " • " + tagStr);
+                inf.addView(UiHelper.text(this, subMeta, 12, tm.txt2, Fonts.reg(this)));
                 row.addView(inf, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
                 TextView ed = Icons.view(this, "pencil", 15, tm.txt);
                 ed.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10));
-                ed.setOnClickListener(v -> showEditSubjectChapters(s));
+                ed.setOnClickListener(v -> { editingSubject = s; contentMode = 2; renderCurrentTab(); });
                 row.addView(ed);
 
                 TextView del = Icons.view(this, "trash", 15, tm.txt);
@@ -1772,6 +1816,7 @@ public class MainActivity extends Activity {
                     .setPositiveButton("সরান", (dlg, w) -> {
                         try {
                             subjects.remove(idx);
+                            saveCachedCurriculum();
                         } catch (Exception ignored) {}
                         toast("বিষয় সরানো হয়েছে — পাবলিশ চাপুন");
                         renderCurrentTab();
@@ -1780,7 +1825,7 @@ public class MainActivity extends Activity {
                 row.addView(del);
 
                 UiKit.pressScale(row);
-                row.setOnClickListener(v -> showEditSubjectChapters(s));
+                row.setOnClickListener(v -> { editingSubject = s; contentMode = 2; renderCurrentTab(); });
                 subListBox.addView(row);
                 subListBox.addView(UiHelper.spacer(this, 12));
             }
@@ -1790,7 +1835,7 @@ public class MainActivity extends Activity {
                 subListBox.addView(emp);
                 subListBox.addView(UiHelper.spacer(this, 12));
             }
-            if (q.isEmpty() && subjects.length() > 25) {
+            if (q.isEmpty() && subjects.length() > 200) {
                 subListBox.addView(UiHelper.text(this, "আরও বিষয় দেখতে উপরে নাম লিখে খুঁজুন।", 11.5f, tm.txt3, Fonts.reg(this)));
                 subListBox.addView(UiHelper.spacer(this, 12));
             }
@@ -1804,9 +1849,31 @@ public class MainActivity extends Activity {
         body.addView(UiHelper.spacer(this, 2));
 
         LinearLayout addRow = UiKit.rowCard(this, tm, "indigo", "plus",
-            "নতুন বিষয় বা অধ্যায়", "যোগ করুন", null);
+            "নতুন বিষয় বা অধ্যায়", "যোগ করে ভেতরে অধ্যায় সাজান", null);
         addRow.setOnClickListener(v -> { UiHelper.buzz(this, 8); showAddSubjectDialog(); });
         body.addView(addRow);
+        body.addView(UiHelper.spacer(this, 12));
+
+        LinearLayout reloadRow = UiKit.rowCard(this, tm, "indigo", "arrows-rotate",
+            "ফায়ারবেস থেকে রিলোড", "ক্লাউডের সর্বশেষ সিলেবাস আনুন", null);
+        reloadRow.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            toast("ফায়ারবেস থেকে সিলেবাস লোড হচ্ছে...");
+            api.fetchCloudCurriculum(new AdminFirebaseApi.Callback<JSONObject>() {
+                @Override public void onSuccess(JSONObject obj) {
+                    if (obj != null && obj.has("subjects")) {
+                        curriculumJson = obj;
+                        saveCachedCurriculum();
+                        toast("✅ ফায়ারবেস থেকে সিলেবাস লোড হয়েছে!");
+                        renderCurrentTab();
+                    } else {
+                        toast("ফায়ারবেসে কোনো সিলেবাস পাওয়া যায়নি");
+                    }
+                }
+                @Override public void onError(String m) { toast(m); }
+            });
+        });
+        body.addView(reloadRow);
         body.addView(UiHelper.spacer(this, 12));
 
         LinearLayout routineEntry = UiKit.rowCard(this, tm, "indigo", "calendar-day",
@@ -2065,84 +2132,399 @@ public class MainActivity extends Activity {
             .show();
     }
 
+    private static final String[][] CLASS_OPTIONS = {
+        {"c6", "ষষ্ঠ শ্রেণি (Class 6)"},
+        {"c7", "সপ্তম শ্রেণি (Class 7)"},
+        {"c8", "অষ্টম শ্রেণি (Class 8)"},
+        {"ssc", "নবম-দশম (SSC)"},
+        {"hsc", "একাদশ-দ্বাদশ (HSC)"}
+    };
+    private static final String[][] GROUP_OPTIONS = {
+        {"common", "আবশ্যিক (সব বিভাগ)"},
+        {"science", "বিজ্ঞান (Science)"},
+        {"humanities", "মানবিক (Humanities)"},
+        {"business", "ব্যবসায় শিক্ষা (Business)"},
+        {"optional", "ঐচ্ছিক / ৪র্থ বিষয়"},
+        {"religion", "ধর্ম শিক্ষা"}
+    };
+    private static final String[][] TAG_OPTIONS = {
+        {"", "কোনোটি নয়"},
+        {"ঐচ্ছিক", "ঐচ্ছিক"},
+        {"ঐচ্ছিক / ৪র্থ", "ঐচ্ছিক / ৪র্থ"},
+        {"সহায়ক", "সহায়ক"},
+        {"দ্রুতপঠন", "দ্রুতপঠন"},
+        {"বিশেষ ঐচ্ছিক", "বিশেষ ঐচ্ছিক"}
+    };
+    private static final String[][] ICON_OPTIONS = {
+        {"book-open", "বই (সাধারণ)"},
+        {"book", "পাঠ্যবই"},
+        {"feather", "সাহিত্য / ব্যাকরণ"},
+        {"globe", "ইংরেজি / ভূগোল"},
+        {"pen-nib", "লেখা / কম্পোজিশন"},
+        {"atom", "পদার্থবিজ্ঞান"},
+        {"flask", "রসায়ন"},
+        {"seedling", "জীববিজ্ঞান"},
+        {"square-root-variable", "গণিত"},
+        {"microchip", "আইসিটি / প্রযুক্তি"},
+        {"wheat-awn", "কৃষিশিক্ষা"},
+        {"chart-line", "অর্থনীতি"},
+        {"chart-column", "পরিসংখ্যান"},
+        {"coins", "হিসাব / ফিন্যান্স"},
+        {"briefcase", "ব্যবসায় / ক্যারিয়ার"},
+        {"brain", "মনোবিজ্ঞান"},
+        {"people-group", "সমাজকর্ম / সমাজবিজ্ঞান"},
+        {"house", "গার্হস্থ্যবিজ্ঞান"},
+        {"heart-pulse", "শারীরিক শিক্ষা / স্বাস্থ্য"},
+        {"palette", "চারু ও কারুকলা"},
+        {"music", "সংগীত"},
+        {"scroll", "সংস্কৃত / পালি / ইতিহাস"},
+        {"mosque", "ইসলামের ইতিহাস"},
+        {"moon", "ইসলাম শিক্ষা"},
+        {"om", "হিন্দুধর্ম শিক্ষা"},
+        {"dharmachakra", "বৌদ্ধধর্ম শিক্ষা"},
+        {"cross", "খ্রিষ্টধর্ম শিক্ষা"},
+        {"child", "শিশুর বিকাশ"},
+        {"utensils", "খাদ্য ও পুষ্টি"},
+        {"compass-drafting", "প্রকৌশল অঙ্কন"}
+    };
+
+    private String lookupLabel(String[][] opts, String key, String fallback) {
+        for (String[] o : opts) if (o[0].equals(key)) return o[1];
+        return fallback;
+    }
+
+    private LinearLayout dropdownField(String labelText, String displayText, String iconName, Runnable onClick) {
+        LinearLayout row = UiHelper.hBox(this);
+        row.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 12)));
+        row.setPadding(UiHelper.dp(this, 13), UiHelper.dp(this, 11), UiHelper.dp(this, 12), UiHelper.dp(this, 11));
+        if (iconName != null && !iconName.isEmpty()) {
+            row.addView(Icons.view(this, iconName, 14, tm.brand), UiHelper.lp(UiHelper.dp(this, 22), LinearLayout.LayoutParams.WRAP_CONTENT));
+            row.addView(UiHelper.hSpacer(this, 8));
+        }
+        TextView tv = UiHelper.text(this, displayText, 13.5f, tm.txt, Fonts.semi(this));
+        row.addView(tv, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(Icons.view(this, "chevron-down", 12, tm.txt3));
+        row.setOnClickListener(v -> { UiHelper.buzz(this, 6); onClick.run(); });
+        row.setTag(tv);
+        return row;
+    }
+
+    private void pickOption(String title, String[][] opts, String currentKey, java.util.function.Consumer<String[]> onPicked) {
+        String[] labels = new String[opts.length];
+        int checked = 0;
+        for (int i = 0; i < opts.length; i++) {
+            labels[i] = opts[i][1];
+            if (opts[i][0].equals(currentKey)) checked = i;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(labels, checked, (dlg, which) -> {
+                dlg.dismiss();
+                onPicked.accept(opts[which]);
+            })
+            .setNegativeButton("বাতিল", null)
+            .show();
+    }
+
     private void showAddSubjectDialog() {
+        if (curriculumJson == null) {
+            try {
+                curriculumJson = new JSONObject();
+                curriculumJson.put("version", Math.max(1, appConfig.curriculumVersion));
+                curriculumJson.put("subjects", new JSONArray());
+            } catch (Exception ignored) {}
+        }
+        final String[] selCls = { "hsc" };
+        final String[] selGrp = { "optional" };
+        final String[] selTag = { "ঐচ্ছিক" };
+        final String[] selIcon = { "book-open" };
+
+        ScrollView sv = new ScrollView(this);
         LinearLayout f = UiHelper.vBox(this);
-        int p = UiHelper.dp(this, 16); f.setPadding(p, p, p, UiHelper.dp(this, 6));
-        EditText idIn = input("বিষয়ের আইডি (যেমন: hsc_stat1)", "", InputType.TYPE_CLASS_TEXT);
-        EditText nameIn = input("বিষয়ের নাম (বাংলায়)", "", InputType.TYPE_CLASS_TEXT);
-        EditText clsIn = input("শ্রেণি (c6, c7, c8, ssc, অথবা hsc)", "hsc", InputType.TYPE_CLASS_TEXT);
-        EditText grpIn = input("গ্রুপ (common/science/humanities/business/optional)", "science", InputType.TYPE_CLASS_TEXT);
-        f.addView(idIn); f.addView(UiHelper.spacer(this, 8));
-        f.addView(nameIn); f.addView(UiHelper.spacer(this, 8));
-        f.addView(clsIn); f.addView(UiHelper.spacer(this, 8));
-        f.addView(grpIn);
+        int p = UiHelper.dp(this, 16); f.setPadding(p, p, p, UiHelper.dp(this, 8));
+        sv.addView(f);
+
+        EditText nameIn = input("বিষয়ের নাম (বাংলায়)*", "", InputType.TYPE_CLASS_TEXT);
+        f.addView(formLabel("বিষয়ের নাম *"));
+        f.addView(nameIn);
+        f.addView(UiHelper.spacer(this, 10));
+
+        f.addView(formLabel("শ্রেণি নির্বাচন করুন"));
+        LinearLayout clsDd = dropdownField("শ্রেণি", lookupLabel(CLASS_OPTIONS, selCls[0], selCls[0]), "graduation-cap", () -> {});
+        clsDd.setOnClickListener(v -> pickOption("শ্রেণি নির্বাচন করুন", CLASS_OPTIONS, selCls[0], picked -> {
+            selCls[0] = picked[0];
+            ((TextView) clsDd.getTag()).setText(picked[1]);
+        }));
+        f.addView(clsDd);
+        f.addView(UiHelper.spacer(this, 10));
+
+        f.addView(formLabel("গ্রুপ নির্বাচন করুন"));
+        LinearLayout grpDd = dropdownField("গ্রুপ", lookupLabel(GROUP_OPTIONS, selGrp[0], selGrp[0]), "layer-group", () -> {});
+        grpDd.setOnClickListener(v -> pickOption("গ্রুপ নির্বাচন করুন", GROUP_OPTIONS, selGrp[0], picked -> {
+            selGrp[0] = picked[0];
+            ((TextView) grpDd.getTag()).setText(picked[1]);
+        }));
+        f.addView(grpDd);
+        f.addView(UiHelper.spacer(this, 10));
+
+        f.addView(formLabel("ট্যাগ (ঐচ্ছিক)"));
+        LinearLayout tagDd = dropdownField("ট্যাগ", lookupLabel(TAG_OPTIONS, selTag[0], "কোনোটি নয়"), "tag", () -> {});
+        tagDd.setOnClickListener(v -> pickOption("ট্যাগ নির্বাচন করুন", TAG_OPTIONS, selTag[0], picked -> {
+            selTag[0] = picked[0];
+            ((TextView) tagDd.getTag()).setText(picked[1]);
+        }));
+        f.addView(tagDd);
+        f.addView(UiHelper.spacer(this, 10));
+
+        f.addView(formLabel("আইকন নির্বাচন করুন"));
+        LinearLayout icoDd = dropdownField("আইকন", lookupLabel(ICON_OPTIONS, selIcon[0], selIcon[0]), selIcon[0], () -> {});
+        icoDd.setOnClickListener(v -> pickOption("আইকন নির্বাচন করুন", ICON_OPTIONS, selIcon[0], picked -> {
+            selIcon[0] = picked[0];
+            ((TextView) icoDd.getTag()).setText(picked[1]);
+            if (icoDd.getChildAt(0) instanceof TextView) {
+                ((TextView) icoDd.getChildAt(0)).setText(Icons.s(picked[0]));
+            }
+        }));
+        f.addView(icoDd);
+
         new AlertDialog.Builder(this)
             .setTitle("নতুন বিষয় যোগ করুন")
-            .setView(f)
-            .setPositiveButton("যোগ করুন", (dlg, w) -> {
+            .setView(sv)
+            .setPositiveButton("তৈরি করুন ও অধ্যায় যোগ করুন", (dlg, w) -> {
                 try {
-                    String sid = idIn.getText().toString().trim();
                     String sname = nameIn.getText().toString().trim();
-                    if (sid.isEmpty() || sname.isEmpty()) return;
+                    if (sname.isEmpty()) { toast("বিষয়ের নাম লিখুন"); return; }
+                    String sid = "custom_" + (System.currentTimeMillis() / 1000);
                     JSONObject ns = new JSONObject();
-                    ns.put("id", sid); ns.put("subject", sname); ns.put("icon", "book-open");
-                    ns.put("group", grpIn.getText().toString().trim()); ns.put("defaultOn", false);
-                    JSONArray cl = new JSONArray(); cl.put(clsIn.getText().toString().trim());
+                    ns.put("id", sid);
+                    ns.put("subject", sname);
+                    ns.put("icon", selIcon[0]);
+                    ns.put("group", selGrp[0]);
+                    ns.put("religion", JSONObject.NULL);
+                    ns.put("tag", selTag[0]);
+                    ns.put("defaultOn", false);
+                    JSONArray cl = new JSONArray(); cl.put(selCls[0]);
                     ns.put("classes", cl);
                     ns.put("chapters", new JSONArray());
                     curriculumJson.getJSONArray("subjects").put(ns);
-                    toast("নতুন বিষয় যোগ হয়েছে — ক্লাউডে পাবলিশ চাপুন!");
+                    saveCachedCurriculum();
+                    toast("নতুন বিষয় তৈরি হয়েছে — এখন অধ্যায় যোগ করুন!");
+                    editingSubject = ns;
+                    contentMode = 2;
                     renderCurrentTab();
                 } catch (Exception e) { toast(e.getMessage()); }
             }).setNegativeButton("বাতিল", null).show();
     }
 
-    private void showEditSubjectChapters(JSONObject subj) {
+    private void renderSubjectEditorPage(LinearLayout body, final JSONObject subj) {
+        LinearLayout backRow = UiHelper.hBox(this);
+        TextView backBtn = Icons.view(this, "arrow-left", 15, tm.txt);
+        backBtn.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 8), UiHelper.dp(this, 12), UiHelper.dp(this, 8));
+        backRow.addView(backBtn);
+        backRow.addView(UiHelper.text(this, "সিলেবাস তালিকায় ফিরুন", 13.5f, tm.txt2, Fonts.semi(this)));
+        backRow.setOnClickListener(v -> { editingSubject = null; contentMode = 0; renderCurrentTab(); });
+        body.addView(backRow);
+        body.addView(UiHelper.spacer(this, 10));
+
+        body.addView(UiKit.screenHeader(this, tm,
+            subj.optString("subject", "বিষয় সম্পাদনা"),
+            subjectClassBadge(subj) + " • " + lookupLabel(GROUP_OPTIONS, subj.optString("group", "optional"), subj.optString("group", ""))));
+        body.addView(UiHelper.spacer(this, 14));
+
+        // 1. Editable Metadata Card with Dropdown Selectors
+        LinearLayout metaCard = UiKit.cardBox(this, tm, 16);
+        metaCard.addView(formLabel("বিষয়ের নাম"));
+        EditText nameIn = input("", subj.optString("subject", ""), InputType.TYPE_CLASS_TEXT);
+        metaCard.addView(nameIn);
+        metaCard.addView(UiHelper.spacer(this, 10));
+
+        JSONArray clsArr = subj.optJSONArray("classes");
+        final String[] selCls = { (clsArr != null && clsArr.length() > 0) ? clsArr.optString(0, "hsc") : "hsc" };
+        final String[] selGrp = { subj.optString("group", "optional") };
+        final String[] selTag = { subj.optString("tag", "") };
+        final String[] selIcon = { subj.optString("icon", "book-open") };
+
+        metaCard.addView(formLabel("শ্রেণি"));
+        LinearLayout clsDd = dropdownField("শ্রেণি", lookupLabel(CLASS_OPTIONS, selCls[0], selCls[0]), "graduation-cap", () -> {});
+        clsDd.setOnClickListener(v -> pickOption("শ্রেণি নির্বাচন করুন", CLASS_OPTIONS, selCls[0], picked -> {
+            selCls[0] = picked[0];
+            ((TextView) clsDd.getTag()).setText(picked[1]);
+        }));
+        metaCard.addView(clsDd);
+        metaCard.addView(UiHelper.spacer(this, 10));
+
+        metaCard.addView(formLabel("গ্রুপ"));
+        LinearLayout grpDd = dropdownField("গ্রুপ", lookupLabel(GROUP_OPTIONS, selGrp[0], selGrp[0]), "layer-group", () -> {});
+        grpDd.setOnClickListener(v -> pickOption("গ্রুপ নির্বাচন করুন", GROUP_OPTIONS, selGrp[0], picked -> {
+            selGrp[0] = picked[0];
+            ((TextView) grpDd.getTag()).setText(picked[1]);
+        }));
+        metaCard.addView(grpDd);
+        metaCard.addView(UiHelper.spacer(this, 10));
+
+        metaCard.addView(formLabel("ট্যাগ"));
+        LinearLayout tagDd = dropdownField("ট্যাগ", lookupLabel(TAG_OPTIONS, selTag[0], "কোনোটি নয়"), "tag", () -> {});
+        tagDd.setOnClickListener(v -> pickOption("ট্যাগ নির্বাচন করুন", TAG_OPTIONS, selTag[0], picked -> {
+            selTag[0] = picked[0];
+            ((TextView) tagDd.getTag()).setText(picked[1]);
+        }));
+        metaCard.addView(tagDd);
+        metaCard.addView(UiHelper.spacer(this, 10));
+
+        metaCard.addView(formLabel("আইকন"));
+        LinearLayout icoDd = dropdownField("আইকন", lookupLabel(ICON_OPTIONS, selIcon[0], selIcon[0]), selIcon[0], () -> {});
+        icoDd.setOnClickListener(v -> pickOption("আইকন নির্বাচন করুন", ICON_OPTIONS, selIcon[0], picked -> {
+            selIcon[0] = picked[0];
+            ((TextView) icoDd.getTag()).setText(picked[1]);
+            if (icoDd.getChildAt(0) instanceof TextView) {
+                ((TextView) icoDd.getChildAt(0)).setText(Icons.s(picked[0]));
+            }
+        }));
+        metaCard.addView(icoDd);
+        metaCard.addView(UiHelper.spacer(this, 14));
+
+        LinearLayout saveMetaBtn = actionBtn("floppy-disk", "তথ্য আপডেট করুন", Color.WHITE, tm.brand, tm.brand, () -> {
+            try {
+                String nm = nameIn.getText().toString().trim();
+                if (nm.isEmpty()) { toast("বিষয়ের নাম খালি রাখা যাবে না"); return; }
+                subj.put("subject", nm);
+                JSONArray newCl = new JSONArray();
+                newCl.put(selCls[0]);
+                subj.put("classes", newCl);
+                subj.put("group", selGrp[0]);
+                subj.put("tag", selTag[0]);
+                subj.put("icon", selIcon[0]);
+                saveCachedCurriculum();
+                toast("✅ বিষয়ের তথ্য আপডেট হয়েছে! ক্লাউডে সেভ করতে নিচের পাবলিশ বাটন চাপুন।");
+                renderCurrentTab();
+            } catch (Exception e) { toast(e.getMessage()); }
+        });
+        metaCard.addView(saveMetaBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 46)));
+        body.addView(metaCard);
+        body.addView(UiHelper.spacer(this, 14));
+
+        // 2. Chapters Section
         JSONArray chs = subj.optJSONArray("chapters");
-        if (chs == null) chs = new JSONArray();
-        final JSONArray fChs = chs;
-        String[] names = new String[fChs.length() + 1];
-        names[0] = "➕ নতুন অধ্যায় যোগ করুন";
-        for (int i = 0; i < fChs.length(); i++) {
-            names[i + 1] = fChs.optJSONObject(i).optString("name", "");
+        if (chs == null) {
+            chs = new JSONArray();
+            try { subj.put("chapters", chs); } catch (Exception ignored) {}
         }
-        new AlertDialog.Builder(this)
-            .setTitle(subj.optString("subject", "অধ্যায়সমূহ"))
-            .setItems(names, (dlg, which) -> {
-                if (which == 0) {
-                    EditText et = input("অধ্যায়ের নাম লিখুন", "", InputType.TYPE_CLASS_TEXT);
-                    new AlertDialog.Builder(this).setTitle("নতুন অধ্যায়").setView(et)
-                        .setPositiveButton("যোগ করুন", (d2, w2) -> {
+        final JSONArray fChs = chs;
+
+        body.addView(UiHelper.text(this,
+            "অধ্যায়সমূহ (" + AdminModels.bn(fChs.length()) + "টি)",
+            14.5f, tm.txt, Fonts.bold(this)));
+        body.addView(UiHelper.spacer(this, 10));
+
+        LinearLayout addChBtn = UiKit.rowCard(this, tm, "indigo", "plus",
+            "নতুন অধ্যায় যোগ করুন", "ট্যাপ করে নতুন অধ্যায়ের নাম লিখুন", null);
+        addChBtn.setOnClickListener(v -> {
+            String prefill = "অধ্যায় " + AdminModels.bn(fChs.length() + 1) + " : ";
+            EditText et = input("অধ্যায়ের নাম লিখুন", prefill, InputType.TYPE_CLASS_TEXT);
+            et.setSelection(prefill.length());
+            new AlertDialog.Builder(this).setTitle("নতুন অধ্যায় যোগ করুন").setView(et)
+                .setPositiveButton("যোগ করুন", (d2, w2) -> {
+                    String cname = et.getText().toString().trim();
+                    if (cname.isEmpty()) return;
+                    try {
+                        JSONObject ch = new JSONObject();
+                        ch.put("id", subj.optString("id") + "_" + (System.currentTimeMillis() % 100000) + "_" + (fChs.length() + 1));
+                        ch.put("name", cname);
+                        fChs.put(ch);
+                        subj.put("chapters", fChs);
+                        saveCachedCurriculum();
+                        toast("✅ অধ্যায় যোগ হয়েছে!");
+                        renderCurrentTab();
+                    } catch (Exception ignored) {}
+                }).setNegativeButton("বাতিল", null).show();
+        });
+        body.addView(addChBtn);
+        body.addView(UiHelper.spacer(this, 10));
+
+        if (fChs.length() == 0) {
+            LinearLayout emp = UiKit.cardBox(this, tm, 16);
+            emp.addView(UiHelper.text(this, "এই বিষয়ে এখনো কোনো অধ্যায় নেই। উপরের বাটন চেপে অধ্যায় যোগ করুন।",
+                12.5f, tm.txt2, Fonts.reg(this)));
+            body.addView(emp);
+            body.addView(UiHelper.spacer(this, 12));
+        } else {
+            for (int i = 0; i < fChs.length(); i++) {
+                final int idx = i;
+                final JSONObject cObj = fChs.optJSONObject(i);
+                if (cObj == null) continue;
+                LinearLayout row = UiHelper.hBox(this);
+                row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 14)));
+                row.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 11), UiHelper.dp(this, 10), UiHelper.dp(this, 11));
+
+                TextView num = UiHelper.text(this, AdminModels.bn(i + 1), 12, tm.brand, Fonts.bold(this));
+                num.setGravity(Gravity.CENTER);
+                num.setBackground(tm.round(tm.brandSoft, UiHelper.dp(this, 8)));
+                row.addView(num, UiHelper.lp(UiHelper.dp(this, 28), UiHelper.dp(this, 28)));
+                row.addView(UiHelper.hSpacer(this, 10));
+
+                row.addView(UiHelper.text(this, cObj.optString("name", ""), 13.5f, tm.txt, Fonts.semi(this)),
+                    UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+                Runnable openEdit = () -> {
+                    EditText et = input("অধ্যায়ের নাম", cObj.optString("name", ""), InputType.TYPE_CLASS_TEXT);
+                    new AlertDialog.Builder(this).setTitle("অধ্যায় সম্পাদনা").setView(et)
+                        .setPositiveButton("আপডেট", (d2, w2) -> {
+                            String nv = et.getText().toString().trim();
+                            if (nv.isEmpty()) return;
                             try {
-                                JSONObject ch = new JSONObject();
-                                ch.put("id", subj.optString("id") + "_" + (fChs.length() + 1));
-                                ch.put("name", et.getText().toString().trim());
-                                fChs.put(ch);
-                                subj.put("chapters", fChs);
-                                toast("অধ্যায় যোগ হয়েছে — পাবলিশ করতে ভুলবেন না!");
+                                cObj.put("name", nv);
+                                saveCachedCurriculum();
+                                toast("✅ অধ্যায় আপডেট হয়েছে!");
                                 renderCurrentTab();
                             } catch (Exception ignored) {}
                         }).setNegativeButton("বাতিল", null).show();
-                } else {
-                    int idx = which - 1;
-                    JSONObject cObj = fChs.optJSONObject(idx);
-                    EditText et = input("অধ্যায়ের নাম", cObj.optString("name"), InputType.TYPE_CLASS_TEXT);
-                    new AlertDialog.Builder(this).setTitle("অধ্যায় সম্পাদনা").setView(et)
-                        .setPositiveButton("আপডেট", (d2, w2) -> {
-                            try {
-                                cObj.put("name", et.getText().toString().trim());
-                                toast("আপডেট হয়েছে — পাবলিশ চাপুন!");
-                                renderCurrentTab();
-                            } catch (Exception ignored) {}
-                        })
-                        .setNeutralButton("মুছে ফেলুন", (d2, w2) -> {
-                            fChs.remove(idx);
-                            toast("অধ্যায় বাদ দেওয়া হয়েছে");
-                            renderCurrentTab();
-                        })
-                        .setNegativeButton("বাতিল", null).show();
+                };
+
+                row.setOnClickListener(v -> openEdit.run());
+
+                TextView ed = Icons.view(this, "pencil", 14, tm.txt2);
+                ed.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 8), UiHelper.dp(this, 8), UiHelper.dp(this, 8));
+                ed.setOnClickListener(v -> openEdit.run());
+                row.addView(ed);
+
+                TextView del = Icons.view(this, "trash", 14, tm.txt2);
+                del.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 8), UiHelper.dp(this, 6), UiHelper.dp(this, 8));
+                del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("অধ্যায় মুছে ফেলুন")
+                    .setMessage("“" + cObj.optString("name", "") + "” বাদ দিতে চান?")
+                    .setPositiveButton("মুছুন", (d2, w2) -> {
+                        fChs.remove(idx);
+                        saveCachedCurriculum();
+                        toast("অধ্যায় বাদ দেওয়া হয়েছে");
+                        renderCurrentTab();
+                    }).setNegativeButton("বাতিল", null).show());
+                row.addView(del);
+
+                body.addView(row);
+                body.addView(UiHelper.spacer(this, 8));
+            }
+        }
+
+        body.addView(UiHelper.spacer(this, 10));
+        // 3. Direct Publish to Firebase
+        final int nextVer = appConfig.curriculumVersion + 1;
+        LinearLayout pubBtn = UiKit.amberButtonIcon(this, tm,
+            "ফায়ারবেসে সেভ ও পাবলিশ (v" + AdminModels.bn(nextVer) + ")", "cloud-arrow-up");
+        pubBtn.setOnClickListener(v -> {
+            if (curriculumJson == null) return;
+            try { curriculumJson.put("version", nextVer); } catch (Exception ignored) {}
+            saveCachedCurriculum();
+            api.publishCurriculum(curriculumJson, nextVer, new AdminFirebaseApi.Callback<Boolean>() {
+                @Override public void onSuccess(Boolean ok) {
+                    appConfig.curriculumVersion = nextVer;
+                    toast("🎉 ফায়ারবেসে সিলেবাস v" + AdminModels.bn(nextVer) + " সেভ ও পাবলিশ হয়েছে!");
+                    renderCurrentTab();
                 }
-            }).show();
+                @Override public void onError(String m) { toast(m); }
+            });
+            UiHelper.buzz(this, 10);
+        });
+        body.addView(pubBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 52)));
     }
 
     @Override
@@ -2153,7 +2535,8 @@ public class MainActivity extends Activity {
             renderCurrentTab();
             return;
         }
-        if (currentTab == 2 && contentMode == 1) {
+        if (currentTab == 2 && (contentMode == 1 || contentMode == 2)) {
+            editingSubject = null;
             contentMode = 0;
             renderCurrentTab();
             return;

@@ -225,6 +225,7 @@ public class MainActivity extends Activity implements AppHost {
                     firebase.saveAcademicProfile(uid, ap, null);
                 }
                 rebuildSyllabusIndex();
+                CurriculumRepository.saveSelectedSyllabusSnapshot(MainActivity.this, activeSyllabus);
                 save(true);
                 paintChrome();
                 refreshAll();
@@ -647,6 +648,9 @@ public class MainActivity extends Activity implements AppHost {
             if (currUpdated) {
                 CurriculumRepository.reloadWithRemoteIfPresent(this);
                 rebuildSyllabusIndex();
+                if (state != null && state.academic != null && state.academic.onboarded) {
+                    CurriculumRepository.saveSelectedSyllabusSnapshot(this, activeSyllabus);
+                }
             }
             // Fire high-priority system notifications with default phone sound (for notice, update, curriculum!)
             RemoteNotifier.processConfig(this, cfg, APP_VERSION_CODE, currUpdated);

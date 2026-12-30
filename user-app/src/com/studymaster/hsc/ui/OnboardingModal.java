@@ -352,59 +352,150 @@ public class OnboardingModal {
                 });
                 stepHost.addView(boardBtn, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             } else if (step[0] == 3) {
-                // ---------- STEP 3: SUBJECT MULTI-SELECT ----------
+                // ---------- STEP 3: FULL SUBJECT MULTI-SELECT (ALL GROUPS) ----------
+                if (!CurriculumRepository.isLoaded()) {
+                    stepHost.addView(UiHelper.text(ctx, "৩. আপনার সব বই নির্বাচন করুন", 15, tm.txt, Fonts.bold(ctx)));
+                    stepHost.addView(UiHelper.spacer(ctx, 14));
+                    stepHost.addView(UiHelper.text(ctx,
+                        "ফায়ারবেস থেকে সর্বশেষ বই ও অধ্যায়ের তালিকা লোড হচ্ছে...",
+                        12.5f, tm.brand, Fonts.semi(ctx)));
+                    stepHost.addView(UiHelper.spacer(ctx, 10));
+                    TextView retryBtn = UiHelper.text(ctx, "আবার চেষ্টা করুন", 12, Color.WHITE, Fonts.bold(ctx));
+                    retryBtn.setGravity(Gravity.CENTER);
+                    retryBtn.setBackground(tm.round(tm.brand, UiHelper.dp(ctx, 10)));
+                    retryBtn.setPadding(UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 10));
+                    retryBtn.setVisibility(View.GONE);
+                    retryBtn.setOnClickListener(v -> renderStep[0].run());
+                    stepHost.addView(retryBtn);
+                    CurriculumRepository.fetchFromFirebaseAsync(ctx, ok -> {
+                        if (ok) {
+                            if (chosenSubjects.isEmpty()) {
+                                chosenSubjects.addAll(CurriculumRepository.getDefaultSubjectIds(
+                                    draft.classLevel, draft.group, draft.religion));
+                            }
+                            renderStep[0].run();
+                        } else {
+                            retryBtn.setVisibility(View.VISIBLE);
+                            host.toast("ইন্টারনেট সংযোগ চেক করুন এবং আবার চেষ্টা করুন", "warn");
+                        }
+                    });
+                    return;
+                }
                 List<CurriculumRepository.SubjectDef> avail = CurriculumRepository.getAvailableSubjects(
                     draft.classLevel, draft.group, draft.religion);
 
-                int chCount = 0, subCount = 0;
-                for (CurriculumRepository.SubjectDef s : avail) {
-                    if (chosenSubjects.contains(s.subject.id)) {
-                        subCount++;
-                        chCount += s.subject.chapters.size();
-                    }
-                }
+                stepHost.addView(UiHelper.text(ctx, "৩. আপনার সব বই নির্বাচন করুন", 15, tm.txt, Fonts.bold(ctx)));
+                stepHost.addView(UiHelper.spacer(ctx, 3));
+                stepHost.addView(UiHelper.text(ctx,
+                    "এই শ্রেণির সব বিভাগের ও ঐচ্ছিক বই নিচে দেওয়া আছে। আপনার যেসব বই আছে, সেগুলো টিক দিন।",
+                    11.2f, tm.txt2, Fonts.reg(ctx)));
+                stepHost.addView(UiHelper.spacer(ctx, 6));
 
-                stepHost.addView(UiHelper.text(ctx, "৩. আপনার সাবজেক্টগুলো নির্বাচন করুন", 15, tm.txt, Fonts.bold(ctx)));
-                stepHost.addView(UiHelper.spacer(ctx, 4));
-                TextView counter = UiHelper.text(ctx,
-                    "নির্বাচিত: " + SyllabusData.bn(subCount) + "টি বিষয় • " + SyllabusData.bn(chCount) + "টি অধ্যায়",
-                    12, tm.brand, Fonts.bold(ctx));
+                TextView counter = UiHelper.text(ctx, "", 12, tm.brand, Fonts.bold(ctx));
                 stepHost.addView(counter);
+                stepHost.addView(UiHelper.spacer(ctx, 8));
+
+                EditText searchIn = makeInput("বইয়ের নাম লিখে খুঁজুন (যেমন: কৃষি, অর্থনীতি)...", "", InputType.TYPE_CLASS_TEXT);
+                stepHost.addView(searchIn);
                 stepHost.addView(UiHelper.spacer(ctx, 10));
 
-                for (CurriculumRepository.SubjectDef sd : avail) {
-                    boolean on = chosenSubjects.contains(sd.subject.id);
-                    LinearLayout row = UiHelper.hBox(ctx);
-                    row.setBackground(tm.roundBorder(on ? tm.brandSoft : tm.surface2,
-                        on ? tm.brand : tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 11)));
-                    row.setPadding(UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 10));
+                LinearLayout listHost = UiHelper.vBox(ctx);
+                stepHost.addView(listHost);
 
-                    TextView chk = Icons.view(ctx, "check", 9.5f, on ? Color.WHITE : Color.TRANSPARENT);
-                    chk.setBackground(on ? tm.round(tm.brand, UiHelper.dp(ctx, 6))
-                        : tm.roundBorder(Color.TRANSPARENT, tm.line, UiHelper.dp(ctx, 1.5f), UiHelper.dp(ctx, 6)));
-                    row.addView(chk, UiHelper.lp(UiHelper.dp(ctx, 19), UiHelper.dp(ctx, 19)));
-                    row.addView(UiHelper.hSpacer(ctx, 10));
+                final Runnable updateCounter = () -> {
+                    int chCount = 0, subCount = 0;
+                    for (CurriculumRepository.SubjectDef s : avail) {
+                        if (chosenSubjects.contains(s.subject.id)) {
+                            subCount++;
+                            chCount += s.subject.chapters.size();
+                        }
+                    }
+                    counter.setText("নির্বাচিত: " + SyllabusData.bn(subCount) + "টি বিষয় • " + SyllabusData.bn(chCount) + "টি অধ্যায় (মোট " + SyllabusData.bn(avail.size()) + "টি বই)");
+                };
 
-                    row.addView(Icons.view(ctx, sd.subject.icon, 13, on ? tm.brand : tm.txt2),
-                        UiHelper.lp(UiHelper.dp(ctx, 18), LinearLayout.LayoutParams.WRAP_CONTENT));
-                    row.addView(UiHelper.hSpacer(ctx, 8));
+                final String[] query = { "" };
+                final Runnable paintList = () -> {
+                    listHost.removeAllViews();
+                    String q = query[0].trim().toLowerCase(Locale.ROOT);
+                    String lastSec = null;
+                    int shown = 0;
+                    for (CurriculumRepository.SubjectDef sd : avail) {
+                        String sname = sd.subject.subject;
+                        String grpBadge = groupBadgeLabel(sd.group);
+                        if (!q.isEmpty() && !sname.toLowerCase(Locale.ROOT).contains(q)
+                                && !grpBadge.toLowerCase(Locale.ROOT).contains(q)
+                                && !(sd.tag != null && sd.tag.toLowerCase(Locale.ROOT).contains(q))) {
+                            continue;
+                        }
+                        shown++;
+                        if (q.isEmpty()) {
+                            String secKey = "common".equals(sd.group) ? "আবশ্যিক ও সহায়ক বিষয়"
+                                : ("optional".equals(sd.group) ? "ঐচ্ছিক / ৪র্থ বিষয় (সব বিভাগের জন্য)"
+                                : ("religion".equals(sd.group) ? "ধর্ম ও নৈতিক শিক্ষা"
+                                : (sd.group.equals(draft.group) ? "আপনার বিভাগের বিষয় (" + grpBadge + ")"
+                                : "অন্যান্য বিভাগের বিষয় (" + grpBadge + ")")));
+                            if (!secKey.equals(lastSec)) {
+                                lastSec = secKey;
+                                if (listHost.getChildCount() > 0) listHost.addView(UiHelper.spacer(ctx, 8));
+                                TextView secTv = UiHelper.text(ctx, secKey, 11.5f, tm.brand, Fonts.bold(ctx));
+                                secTv.setPadding(UiHelper.dp(ctx, 2), UiHelper.dp(ctx, 2), 0, UiHelper.dp(ctx, 5));
+                                listHost.addView(secTv);
+                            }
+                        }
 
-                    LinearLayout info = UiHelper.vBox(ctx);
-                    info.addView(UiHelper.text(ctx, sd.subject.subject, 12.5f, on ? tm.brand : tm.txt, Fonts.bold(ctx)));
-                    String meta = SyllabusData.bn(sd.subject.chapters.size()) + "টি অধ্যায়"
-                        + (sd.tag != null && !sd.tag.isEmpty() ? " • " + sd.tag : ("common".equals(sd.group) ? " • আবশ্যিক" : ""));
-                    info.addView(UiHelper.text(ctx, meta, 10.5f, tm.txt2, Fonts.reg(ctx)));
-                    row.addView(info, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                        LinearLayout row = UiHelper.hBox(ctx);
+                        int padH = UiHelper.dp(ctx, 11), padV = UiHelper.dp(ctx, 10);
+                        row.setPadding(padH, padV, padH, padV);
 
-                    row.setOnClickListener(v -> {
-                        if (chosenSubjects.contains(sd.subject.id)) chosenSubjects.remove(sd.subject.id);
-                        else chosenSubjects.add(sd.subject.id);
-                        UiHelper.buzz(ctx, 6);
-                        renderStep[0].run();
-                    });
-                    stepHost.addView(row);
-                    stepHost.addView(UiHelper.spacer(ctx, 7));
-                }
+                        TextView chk = Icons.view(ctx, "check", 9.5f, Color.TRANSPARENT);
+                        row.addView(chk, UiHelper.lp(UiHelper.dp(ctx, 19), UiHelper.dp(ctx, 19)));
+                        row.addView(UiHelper.hSpacer(ctx, 10));
+
+                        TextView ico = Icons.view(ctx, sd.subject.icon, 13, tm.txt2);
+                        row.addView(ico, UiHelper.lp(UiHelper.dp(ctx, 18), LinearLayout.LayoutParams.WRAP_CONTENT));
+                        row.addView(UiHelper.hSpacer(ctx, 8));
+
+                        LinearLayout info = UiHelper.vBox(ctx);
+                        TextView titleTv = UiHelper.text(ctx, sname, 12.5f, tm.txt, Fonts.bold(ctx));
+                        info.addView(titleTv);
+                        String meta = SyllabusData.bn(sd.subject.chapters.size()) + "টি অধ্যায় • " + grpBadge
+                            + (sd.tag != null && !sd.tag.isEmpty() ? " • " + sd.tag : "");
+                        info.addView(UiHelper.text(ctx, meta, 10.5f, tm.txt2, Fonts.reg(ctx)));
+                        row.addView(info, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+
+                        Runnable styleRow = () -> {
+                            boolean on = chosenSubjects.contains(sd.subject.id);
+                            row.setBackground(tm.roundBorder(on ? tm.brandSoft : tm.surface2,
+                                on ? tm.brand : tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 11)));
+                            chk.setTextColor(on ? Color.WHITE : Color.TRANSPARENT);
+                            chk.setBackground(on ? tm.round(tm.brand, UiHelper.dp(ctx, 6))
+                                : tm.roundBorder(Color.TRANSPARENT, tm.line, UiHelper.dp(ctx, 1.5f), UiHelper.dp(ctx, 6)));
+                            ico.setTextColor(on ? tm.brand : tm.txt2);
+                            titleTv.setTextColor(on ? tm.brand : tm.txt);
+                        };
+                        styleRow.run();
+
+                        row.setOnClickListener(v -> {
+                            if (chosenSubjects.contains(sd.subject.id)) chosenSubjects.remove(sd.subject.id);
+                            else chosenSubjects.add(sd.subject.id);
+                            UiHelper.buzz(ctx, 6);
+                            styleRow.run();
+                            updateCounter.run();
+                        });
+                        listHost.addView(row);
+                        listHost.addView(UiHelper.spacer(ctx, 7));
+                    }
+                    if (shown == 0) {
+                        listHost.addView(UiHelper.text(ctx, "এই নামে কোনো বই পাওয়া যায়নি।", 12, tm.txt2, Fonts.reg(ctx)));
+                    }
+                };
+
+                updateCounter.run();
+                paintList.run();
+                searchIn.addTextChangedListener(new SimpleWatcher(s -> {
+                    query[0] = s;
+                    paintList.run();
+                }));
             } else {
                 // ---------- STEP 4: SMART EXAM YEAR AUTO-CALCULATOR & PERSONALIZE ----------
                 boolean isHsc = "hsc".equals(draft.classLevel);
@@ -600,6 +691,16 @@ public class OnboardingModal {
             return (examYear + 1) + ("hsc".equals(classLevel) ? "-06-30" : ("ssc".equals(classLevel) ? "-02-15" : "-11-30"));
         }
         return candidate;
+    }
+
+    private String groupBadgeLabel(String group) {
+        if ("common".equals(group)) return "আবশ্যিক";
+        if ("science".equals(group)) return "বিজ্ঞান";
+        if ("humanities".equals(group)) return "মানবিক";
+        if ("business".equals(group)) return "ব্যবসায় শিক্ষা";
+        if ("optional".equals(group)) return "ঐচ্ছিক";
+        if ("religion".equals(group)) return "ধর্ম শিক্ষা";
+        return "সাধারণ";
     }
 
     private EditText makeInput(String hint, String value, int inputType) {

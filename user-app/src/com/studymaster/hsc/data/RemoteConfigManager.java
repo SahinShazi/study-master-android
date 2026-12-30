@@ -134,8 +134,9 @@ public class RemoteConfigManager {
                 current = parsed;
 
                 boolean currUpdated = false;
-                int cachedCurrVer = prefs.getInt(KEY_REMOTE_CURR_VER, 1);
-                if (parsed.curriculumVersion > cachedCurrVer) {
+                int cachedCurrVer = prefs.getInt(KEY_REMOTE_CURR_VER, 0);
+                File cachedCurrFile = new File(ctx.getFilesDir(), REMOTE_CURR_FILE);
+                if (!cachedCurrFile.exists() || parsed.curriculumVersion > cachedCurrVer) {
                     String currRaw = null;
                     if (parsed.curriculumJsonUrl != null && parsed.curriculumJsonUrl.startsWith("https://")) {
                         currRaw = httpGet(parsed.curriculumJsonUrl);
@@ -144,9 +145,10 @@ public class RemoteConfigManager {
                         currRaw = httpGet(Secrets.FIREBASE_RTDB_URL + "/curriculum_data.json");
                     }
                     if (currRaw != null && currRaw.contains("\"subjects\"")) {
-                        new JSONObject(currRaw); // validate JSON
+                        JSONObject currObj = new JSONObject(currRaw); // validate JSON
                         writeFile(REMOTE_CURR_FILE, currRaw);
-                        prefs.edit().putInt(KEY_REMOTE_CURR_VER, parsed.curriculumVersion).apply();
+                        int newVer = Math.max(parsed.curriculumVersion, currObj.optInt("version", 1));
+                        prefs.edit().putInt(KEY_REMOTE_CURR_VER, newVer).apply();
                         currUpdated = true;
                     }
                 }

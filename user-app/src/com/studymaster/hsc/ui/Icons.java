@@ -120,6 +120,22 @@ public final class Icons {
         SOLID.put("envelope", "\uf0e0");
         SOLID.put("link", "\uf0c1");
         SOLID.put("rotate-right", "\uf2f9");
+        SOLID.put("briefcase", "\uf0b1");
+        SOLID.put("child", "\uf1ae");
+        SOLID.put("compass", "\uf14e");
+        SOLID.put("compass-drafting", "\uf568");
+        SOLID.put("cross", "\uf654");
+        SOLID.put("dharmachakra", "\uf655");
+        SOLID.put("heart-pulse", "\uf21e");
+        SOLID.put("house-chimney", "\ue3af");
+        SOLID.put("mosque", "\uf678");
+        SOLID.put("music", "\uf001");
+        SOLID.put("om", "\uf679");
+        SOLID.put("palette", "\uf53f");
+        SOLID.put("people-group", "\ue533");
+        SOLID.put("scroll", "\uf70e");
+        SOLID.put("utensils", "\uf2e7");
+        SOLID.put("wheat-awn", "\ue2cd");
         SOLID.put("check-circle", SOLID.get("circle-check"));
         SOLID.put("user-circle", SOLID.get("user"));
         REGULAR.put("calendar-check", "\uf274");
@@ -146,7 +162,7 @@ public final class Icons {
     public static Typeface regular(Context ctx) { init(ctx); return regularTf; }
     public static Typeface brands(Context ctx) { init(ctx); return brandsTf; }
 
-    public static String s(String name) { String v = SOLID.get(name); return v != null ? v : "\uf00c"; }
+    public static String s(String name) { String v = SOLID.get(name); return v != null ? v : "\uf518"; }
     public static String r(String name) { String v = REGULAR.get(name); return v != null ? v : s(name); }
     public static String b(String name) { String v = BRANDS.get(name); return v != null ? v : s(name); }
 
