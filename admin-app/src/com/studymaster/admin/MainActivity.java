@@ -3,7 +3,10 @@ package com.studymaster.admin;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.net.Uri;
+import android.provider.MediaStore;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
@@ -11,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.format.DateUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
@@ -41,7 +45,9 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -73,9 +79,18 @@ public class MainActivity extends Activity {
     private long lastBackMs = 0;
     private boolean annOn, maintOn, forceOn, featRtOn, featTmOn, featClOn, supOn = true, rePushOn = false;
     private String annTypeS = "info";
-    private EditText annTitleIn, annMsgIn, annUrlIn, mnTitleIn, mnMsgIn, upCodeIn, upNameIn, upMsgIn, upUrlIn, brandNameIn, brandAuthIn, brandTagIn, supKickIn, supHTitleIn, supHSubIn, supNoteTIn, supNoteIn;
+    private EditText annTitleIn, annMsgIn, annUrlIn, mnTitleIn, mnMsgIn, upCodeIn, upNameIn, upMsgIn, upUrlIn, brandNameIn, brandAuthIn, brandTagIn, brandPhotoIn, brandQuoteIn, supKickIn, supHTitleIn, supHSubIn, supNoteTIn, supNoteIn;
     private TextView annPrevTitle, annPrevMsg;
     private final List<EditText[]> supLinkFields = new ArrayList<>();
+    private final List<String> supLinkIcons = new ArrayList<>();
+    private static final String[][] SUPPORT_ICON_OPTIONS = {
+        {"telegram", "টেলিগ্রাম (Telegram)"},
+        {"whatsapp", "হোয়াটসঅ্যাপ (WhatsApp)"},
+        {"website", "ওয়েবসাইট (Website)"},
+        {"email", "ইমেইল (Email)"},
+        {"phone", "ফোন (Phone)"},
+        {"link", "সাধারণ লিংক"}
+    };
     private final boolean[] featRtHolder = {false}, featTmHolder = {false}, featClHolder = {false};
     private final List<AdminModels.RoomPresence> roomPeers = new ArrayList<>();
     private TextView roomSubTv;
@@ -85,6 +100,16 @@ public class MainActivity extends Activity {
     private int roomSearchToken = 0;
     private final Handler roomHandler = new Handler(Looper.getMainLooper());
     private Runnable roomPoll;
+    private String supportOpenId = null;
+    private long supportLastUpdated = -1;
+    private LinearLayout supportListBox, supportBubblesBox;
+    private ScrollView supportChatScroll;
+    private TextView supportStatusTv, supportTitleTv;
+    private EditText supportInput;
+    private String pendingSupportImage = null;
+    private String brandPhotoPicked = "";
+    private ImageView brandPhotoPreview;
+    private Runnable supportPoll;
 
     private FrameLayout rootFrame;
     private LinearLayout shell;
@@ -131,6 +156,378 @@ public class MainActivity extends Activity {
     }
 
     // =========================================================================
+    // ================= SUPPORT INBOX / CHAT (admin replies) =================
+    private void stopSupportPoll() {
+        if (supportPoll != null && roomHandler != null) roomHandler.removeCallbacks(supportPoll);
+        supportPoll = null;
+    }
+
+    private void startSupportPoll() {
+        stopSupportPoll();
+        supportPoll = () -> {
+            if (currentTab == 3 && controlMode == 9) {
+                if (supportOpenId == null) loadInboxInto(true);
+                else loadAdminChat(false);
+                roomHandler.postDelayed(supportPoll, 6000);
+            }
+        };
+        roomHandler.postDelayed(supportPoll, 6000);
+    }
+
+    private void renderSupportInboxPage(LinearLayout body) {
+        stopSupportPoll();
+        body.addView(UiKit.screenHeader(this, tm, "অ্যাডমিন ইনবক্স", "শিক্ষার্থীদের মেসেজ"));
+        body.addView(UiHelper.spacer(this, 14));
+        supportStatusTv = UiHelper.text(this, "লোড হচ্ছে...", 12.5f, tm.txt2, Fonts.reg(this));
+        body.addView(supportStatusTv);
+        body.addView(UiHelper.spacer(this, 10));
+        supportListBox = UiHelper.vBox(this);
+        body.addView(supportListBox);
+        loadInboxInto(false);
+        startSupportPoll();
+    }
+
+    private void loadInboxInto(final boolean silent) {
+        if (supportListBox == null) return;
+        final android.content.Context actx = this;
+        api.fetchSupportThreads(new AdminFirebaseApi.Callback<java.util.List<AdminModels.SupportThread>>() {
+            @Override public void onSuccess(java.util.List<AdminModels.SupportThread> list) {
+                if (controlMode != 9 || supportOpenId != null || supportListBox == null) return;
+                supportListBox.removeAllViews();
+                if (supportStatusTv != null) {
+                    supportStatusTv.setText(list.isEmpty() ? "এখনো কোনো মেসেজ নেই"
+                        : AdminModels.bn(list.size()) + "টি কথোপকথন");
+                }
+                for (final AdminModels.SupportThread t : list) {
+                    String name = t.userName != null && !t.userName.trim().isEmpty() ? t.userName.trim()
+                        : (t.userEmail != null && t.userEmail.contains("@") ? t.userEmail.split("@")[0] : "শিক্ষার্থী");
+                    String preview = t.lastText != null && !t.lastText.trim().isEmpty() ? t.lastText.trim()
+                        : (!t.messages.isEmpty() ? (t.messages.get(t.messages.size() - 1).text != null
+                            && !t.messages.get(t.messages.size() - 1).text.isEmpty()
+                            ? t.messages.get(t.messages.size() - 1).text : "[ছবি]") : "");
+                    LinearLayout row = UiHelper.hBox(actx);
+                    row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(actx, 1), UiHelper.dp(actx, 18)));
+                    int rp = UiHelper.dp(actx, 12);
+                    row.setPadding(rp, UiHelper.dp(actx, 11), rp, UiHelper.dp(actx, 11));
+                    FrameLayout av = new FrameLayout(actx);
+                    av.setBackground(tm.circle(tm.heroStart, 0, 0));
+                    TextView initial = UiHelper.text(actx, name.isEmpty() ? "শ" : name.substring(0, 1), 17, Color.WHITE, Fonts.bold(actx));
+                    initial.setGravity(Gravity.CENTER);
+                    av.addView(initial, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+                    row.addView(av, UiHelper.lp(UiHelper.dp(actx, 48), UiHelper.dp(actx, 48)));
+                    row.addView(UiHelper.hSpacer(actx, 12));
+                    LinearLayout col = UiHelper.vBox(actx);
+                    col.addView(UiHelper.text(actx, name, 15f, tm.txt, Fonts.bold(actx)));
+                    col.addView(UiHelper.spacer(actx, 2));
+                    TextView prev = UiHelper.text(actx, preview, 12.5f, tm.txt2, Fonts.reg(actx));
+                    prev.setMaxLines(1);
+                    prev.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    col.addView(prev);
+                    row.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                    LinearLayout right = UiHelper.vBox(actx);
+                    right.setGravity(Gravity.END);
+                    TextView timeTv = UiHelper.text(actx, fmtInboxTime(t.updatedAt), 11f, tm.txt3, Fonts.reg(actx));
+                    timeTv.setGravity(Gravity.END);
+                    right.addView(timeTv);
+                    int unread = t.unreadCount();
+                    if (unread > 0) {
+                        right.addView(UiHelper.spacer(actx, 5));
+                        FrameLayout badge = new FrameLayout(actx);
+                        badge.setBackground(tm.circle(0xFFFFC94D, 0, 0));
+                        TextView bc = UiHelper.text(actx, AdminModels.bn(unread), 11f, 0xFF14213D, Fonts.bold(actx));
+                        bc.setGravity(Gravity.CENTER);
+                        badge.addView(bc, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+                        LinearLayout.LayoutParams blp = UiHelper.lp(UiHelper.dp(actx, 22), UiHelper.dp(actx, 22));
+                        blp.gravity = Gravity.END;
+                        badge.setLayoutParams(blp);
+                        right.addView(badge);
+                    }
+                    row.addView(right);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.setMargins(0, 0, 0, UiHelper.dp(actx, 10));
+                    row.setLayoutParams(rlp);
+                    row.setOnClickListener(v -> {
+                        UiHelper.buzz(actx, 8);
+                        supportOpenId = t.id;
+                        supportLastUpdated = -1;
+                        api.markSupportSeen(t.id, new AdminFirebaseApi.Callback<Boolean>() {
+                            @Override public void onSuccess(Boolean ok) {}
+                            @Override public void onError(String m) {}
+                        });
+                        renderCurrentTab();
+                    });
+                    supportListBox.addView(row);
+                }
+            }
+            @Override public void onError(String m) {
+                if (!silent && supportStatusTv != null) supportStatusTv.setText("লোড ব্যর্থ: " + m);
+            }
+        });
+    }
+
+    private void renderSupportChatPage(LinearLayout body) {
+        stopSupportPoll();
+        LinearLayout head = UiHelper.hBox(this);
+        FrameLayout backWrap = new FrameLayout(this);
+        int bs = UiHelper.dp(this, 44);
+        backWrap.setLayoutParams(UiHelper.lp(bs, bs));
+        backWrap.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 14)));
+        TextView backIc = Icons.view(this, "arrow-left", 17, tm.txt);
+        backWrap.addView(backIc, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        backWrap.setOnClickListener(v -> {
+            UiHelper.buzz(this, 8);
+            supportOpenId = null;
+            supportLastUpdated = -1;
+            stopSupportPoll();
+            renderCurrentTab();
+        });
+        head.addView(backWrap);
+        head.addView(UiHelper.hSpacer(this, 12));
+        supportTitleTv = UiHelper.text(this, "মেসেজ", 20, tm.txt, Fonts.bold(this));
+        head.addView(supportTitleTv, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        body.addView(head);
+        body.addView(UiHelper.spacer(this, 12));
+
+        supportChatScroll = new ScrollView(this);
+        supportChatScroll.setVerticalScrollBarEnabled(false);
+        supportBubblesBox = UiHelper.vBox(this);
+        supportBubblesBox.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 6));
+        supportChatScroll.addView(supportBubblesBox);
+        supportChatScroll.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 430)));
+        body.addView(supportChatScroll);
+        body.addView(UiHelper.spacer(this, 12));
+
+        LinearLayout composer = UiHelper.hBox(this);
+        composer.setGravity(Gravity.BOTTOM);
+        FrameLayout attachBtn = new FrameLayout(this);
+        attachBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 14)));
+        TextView attachIc = Icons.view(this, "image", 20, tm.txt);
+        attachIc.setGravity(Gravity.CENTER);
+        attachBtn.addView(attachIc, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        attachBtn.setOnClickListener(v -> { UiHelper.buzz(this, 8); pickSupportImageAdmin(); });
+        composer.addView(attachBtn, UiHelper.lp(UiHelper.dp(this, 48), UiHelper.dp(this, 48)));
+        composer.addView(UiHelper.hSpacer(this, 8));
+        supportInput = new EditText(this);
+        supportInput.setHint("রিপ্লাই লিখুন...");
+        supportInput.setHintTextColor(tm.txt3);
+        supportInput.setTextColor(tm.txt);
+        supportInput.setTextSize(14f);
+        supportInput.setTypeface(Fonts.reg(this));
+        supportInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        supportInput.setSingleLine(false);
+        supportInput.setMaxLines(4);
+        supportInput.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 24)));
+        int ip = UiHelper.dp(this, 16);
+        supportInput.setPadding(ip, UiHelper.dp(this, 11), ip, UiHelper.dp(this, 11));
+        composer.addView(supportInput, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        composer.addView(UiHelper.hSpacer(this, 8));
+        FrameLayout sendBtn = new FrameLayout(this);
+        sendBtn.setBackground(tm.amberBtnBg(UiHelper.dp(this, 14)));
+        TextView sendIc = Icons.view(this, "paper-plane", 20, tm.onAmber);
+        sendIc.setGravity(Gravity.CENTER);
+        sendBtn.addView(sendIc, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        sendBtn.setOnClickListener(v -> { UiHelper.buzz(this, 8); sendAdminReply(); });
+        composer.addView(sendBtn, UiHelper.lp(UiHelper.dp(this, 48), UiHelper.dp(this, 48)));
+        body.addView(composer);
+
+        loadAdminChat(true);
+        startSupportPoll();
+    }
+
+    private void loadAdminChat(final boolean force) {
+        if (supportOpenId == null) return;
+        api.fetchSupportThread(supportOpenId, new AdminFirebaseApi.Callback<AdminModels.SupportThread>() {
+            @Override public void onSuccess(AdminModels.SupportThread t) {
+                if (!t.id.equals(supportOpenId)) return;
+                String name = t.userName != null && !t.userName.trim().isEmpty() ? t.userName.trim()
+                    : (t.userEmail != null && t.userEmail.contains("@") ? t.userEmail.split("@")[0] : "শিক্ষার্থী");
+                if (supportTitleTv != null) supportTitleTv.setText(name);
+                if (!force && t.updatedAt == supportLastUpdated && supportLastUpdated != 0) return;
+                supportLastUpdated = t.updatedAt;
+                if (supportBubblesBox == null) return;
+                supportBubblesBox.removeAllViews();
+                for (AdminModels.SupportMsg m : t.messages) addAdminBubble(m);
+                if (supportChatScroll != null) supportChatScroll.post(() -> supportChatScroll.fullScroll(View.FOCUS_DOWN));
+            }
+            @Override public void onError(String m) {
+                if (force) toast(m);
+            }
+        });
+    }
+
+    private void addAdminBubble(AdminModels.SupportMsg m) {
+        boolean mine = "admin".equals(m.from);
+        FrameLayout wrap = new FrameLayout(this);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.setMargins(0, 0, 0, UiHelper.dp(this, 10));
+        wrap.setLayoutParams(wlp);
+        LinearLayout bubble = UiHelper.vBox(this);
+        bubble.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 9), UiHelper.dp(this, 12), UiHelper.dp(this, 9));
+        bubble.setBackground(mine
+            ? tm.round(tm.heroStart, UiHelper.dp(this, 16))
+            : tm.roundBorder(tm.surface, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 16)));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            mine ? Gravity.END : Gravity.START);
+        if (mine) blp.leftMargin = UiHelper.dp(this, 52);
+        else blp.rightMargin = UiHelper.dp(this, 52);
+        bubble.setLayoutParams(blp);
+        if (m.image != null && !m.image.isEmpty()) {
+            Bitmap b = UiHelper.decodeBase64Bitmap(m.image);
+            if (b != null) {
+                ImageView iv = new ImageView(this);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setImageBitmap(b);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    UiHelper.dp(this, 210), UiHelper.dp(this, 150));
+                ilp.setMargins(0, 0, 0, (m.text != null && !m.text.isEmpty()) ? UiHelper.dp(this, 6) : 0);
+                iv.setLayoutParams(ilp);
+                bubble.addView(iv);
+            }
+        }
+        if (m.text != null && !m.text.isEmpty()) {
+            bubble.addView(UiHelper.text(this, m.text, 14f, mine ? Color.WHITE : tm.txt, Fonts.reg(this)));
+        }
+        if (m.ts > 0) {
+            TextView tt = UiHelper.text(this, fmtChatTime(m.ts), 10.5f,
+                mine ? Color.argb(190, 255, 255, 255) : tm.txt3, Fonts.reg(this));
+            tt.setGravity(Gravity.END);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.setMargins(0, UiHelper.dp(this, 4), 0, 0);
+            tt.setLayoutParams(tlp);
+            bubble.addView(tt);
+        }
+        wrap.addView(bubble);
+        supportBubblesBox.addView(wrap);
+    }
+
+    private void sendAdminReply() {
+        if (supportInput == null || supportOpenId == null) return;
+        final String text = supportInput.getText().toString().trim();
+        final String img = pendingSupportImage;
+        if (text.isEmpty() && (img == null || img.isEmpty())) return;
+        supportInput.setText("");
+        pendingSupportImage = null;
+        supportInput.setHint("রিপ্লাই লিখুন...");
+        api.sendSupportReply(supportOpenId, text, img, new AdminFirebaseApi.Callback<Boolean>() {
+            @Override public void onSuccess(Boolean ok) {
+                supportLastUpdated = -1;
+                loadAdminChat(true);
+            }
+            @Override public void onError(String m) {
+                toast(m);
+                if (supportInput != null && supportInput.getText().length() == 0) supportInput.setText(text);
+            }
+        });
+    }
+
+    private static String fmtChatTime(long ts) {
+        try { return new SimpleDateFormat("h:mm a", java.util.Locale.US).format(new Date(ts)); }
+        catch (Exception e) { return ""; }
+    }
+
+    private static String fmtInboxTime(long ts) {
+        if (ts <= 0) return "";
+        try {
+            if (DateUtils.isToday(ts)) return new SimpleDateFormat("h:mm a", java.util.Locale.US).format(new Date(ts));
+            if (DateUtils.isToday(ts + 86400000L)) return "গতকাল";
+            return new SimpleDateFormat("d MMM", java.util.Locale.US).format(new Date(ts));
+        } catch (Exception e) { return ""; }
+    }
+
+    private void pickBrandPhoto() {
+        try {
+            Intent pick = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+            pick.setType("image/*");
+            startActivityForResult(pick, 4822);
+        } catch (Exception e) {
+            try {
+                Intent get = new Intent(Intent.ACTION_GET_CONTENT);
+                get.setType("image/*");
+                startActivityForResult(Intent.createChooser(get, "ছবি নির্বাচন করুন"), 4822);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void pickSupportImageAdmin() {
+        try {
+            Intent pick = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+            pick.setType("image/*");
+            startActivityForResult(pick, 4823);
+        } catch (Exception e) {
+            try {
+                Intent get = new Intent(Intent.ACTION_GET_CONTENT);
+                get.setType("image/*");
+                startActivityForResult(Intent.createChooser(get, "ছবি নির্বাচন করুন"), 4823);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        if (req == 4822) {
+            new Thread(() -> {
+                final String b64 = UiHelper.compressUriToBase64(this, uri, 512, 70);
+                runOnUiThread(() -> {
+                    if (b64 != null) {
+                        brandPhotoPicked = b64;
+                        if (brandPhotoIn != null) brandPhotoIn.setText("");
+                        setBrandPhotoPreview(b64);
+                        toast("ছবি বাছা হয়েছে — সেভ করলে আপডেট হবে");
+                    } else {
+                        toast("ছবি নেওয়া যায়নি");
+                    }
+                });
+            }).start();
+        } else if (req == 4823) {
+            new Thread(() -> {
+                final String b64 = UiHelper.compressUriToBase64(this, uri, 640, 60);
+                runOnUiThread(() -> {
+                    if (b64 != null) {
+                        pendingSupportImage = b64;
+                        if (supportInput != null) supportInput.setHint("ছবি যোগ হয়েছে — উত্তর পাঠান");
+                        toast("ছবি যোগ হয়েছে");
+                    } else {
+                        toast("ছবি নেওয়া যায়নি");
+                    }
+                });
+            }).start();
+        }
+    }
+
+    private void setBrandPhotoPreview(String photo) {
+        if (brandPhotoPreview == null || photo == null || photo.trim().isEmpty()) return;
+        final String p = photo.trim();
+        Bitmap b = null;
+        if (p.startsWith("data:") || p.indexOf("base64,") > 0) {
+            b = UiHelper.decodeBase64Bitmap(p);
+        }
+        if (b != null) {
+            brandPhotoPreview.setImageBitmap(b);
+            return;
+        }
+        if (p.startsWith("http")) {
+            new Thread(() -> {
+                final Bitmap fb = UiHelper.downloadBitmap(p);
+                if (fb != null) runOnUiThread(() -> {
+                    try { if (brandPhotoPreview != null) brandPhotoPreview.setImageBitmap(fb); } catch (Exception ignored) {}
+                });
+            }).start();
+        }
+    }
+
     // LOGIN SCREEN
     // =========================================================================
     private void showLoginScreen() {
@@ -415,6 +812,7 @@ public class MainActivity extends Activity {
                 case 6: renderSupportPage(body); break;
                 case 7: renderRoomPage(body); break;
                 case 8: renderAdminsPage(body); break;
+                case 9: if (supportOpenId != null) renderSupportChatPage(body); else renderSupportInboxPage(body); break;
                 default: renderControlMenu(body); break;
             }
         }
@@ -927,6 +1325,12 @@ public class MainActivity extends Activity {
             if (brandNameIn != null) c.appName = brandNameIn.getText().toString().trim();
             if (brandAuthIn != null) c.authorName = brandAuthIn.getText().toString().trim();
             if (brandTagIn != null) c.tagline = brandTagIn.getText().toString().trim();
+            if (brandPhotoIn != null) {
+                String pv = brandPhotoIn.getText().toString().trim();
+                if (!pv.isEmpty()) c.authorPhoto = pv;
+                else if (brandPhotoPicked != null && !brandPhotoPicked.isEmpty()) c.authorPhoto = brandPhotoPicked;
+            }
+            if (brandQuoteIn != null) c.authorQuote = brandQuoteIn.getText().toString().trim();
 
             c.routineEnabled = featRtOn;
             c.timerEnabled = featTmOn;
@@ -947,6 +1351,7 @@ public class MainActivity extends Activity {
                         if (f[0] != null) l.title = f[0].getText().toString().trim();
                         if (f[1] != null) l.subtitle = f[1].getText().toString().trim();
                         if (f[2] != null) l.url = f[2].getText().toString().trim();
+                        if (i < supLinkIcons.size()) l.icon = supLinkIcons.get(i);
                     }
                 }
             }
@@ -986,6 +1391,7 @@ public class MainActivity extends Activity {
     private void gotoControlMode(int m) {
         captureAllControlFields();
         stopRoomPoll();
+        stopSupportPoll();
         controlMode = m;
         renderCurrentTab();
     }
@@ -1001,7 +1407,8 @@ public class MainActivity extends Activity {
             {5, "ফিচার ফ্ল্যাগ", "রুটিন, টাইমার, সিঙ্ক", "eye"},
             {6, "যোগাযোগ সাপোর্ট", "লিংক ও লেখা", "headset"},
             {7, "স্টাডি রুম", "লাইভ মডারেশন", "tower-broadcast"},
-            {8, "অ্যাডমিন অ্যাকাউন্ট", "অ্যাডমিন যোগ বা সরান", "shield-halved"}
+            {8, "অ্যাডমিন অ্যাকাউন্ট", "অ্যাডমিন যোগ বা সরান", "shield-halved"},
+            {9, "সাপোর্ট ইনবক্স", "শিক্ষার্থীদের মেসেজ ও উত্তর", "headset"}
         };
         for (Object[] r : rows) {
             final int mode = (Integer) r[0];
@@ -1225,6 +1632,31 @@ public class MainActivity extends Activity {
         card.addView(formLabel("Tagline"));
         brandTagIn = input("", c.tagline, InputType.TYPE_CLASS_TEXT);
         card.addView(brandTagIn);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("লেখকের ছবি — URL দিন অথবা ছবি বাছুন"));
+        brandPhotoIn = input("", (c.authorPhoto != null && !c.authorPhoto.startsWith("data:")) ? c.authorPhoto : "", InputType.TYPE_CLASS_TEXT);
+        brandPhotoIn.setHint(c.authorPhoto != null && c.authorPhoto.startsWith("data:") ? "ছবি বাছা আছে — বদলাতে বোতাম চাপুন" : "https://... (খালি রাখলে বাছা ছবি ব্যবহৃত হবে)");
+        card.addView(brandPhotoIn);
+        card.addView(UiHelper.spacer(this, 8));
+        LinearLayout pickBtn = UiHelper.hBox(this);
+        pickBtn.setGravity(Gravity.CENTER);
+        pickBtn.setBackground(tm.amberBtnBg(UiHelper.dp(this, 14)));
+        int pbp = UiHelper.dp(this, 12);
+        pickBtn.setPadding(pbp, UiHelper.dp(this, 13), pbp, UiHelper.dp(this, 13));
+        pickBtn.addView(UiHelper.text(this, "ছবি বাছুন", 14, tm.onAmber, Fonts.bold(this)));
+        pickBtn.setOnClickListener(v -> { UiHelper.buzz(this, 8); pickBrandPhoto(); });
+        card.addView(pickBtn);
+        card.addView(UiHelper.spacer(this, 8));
+        brandPhotoPreview = new ImageView(this);
+        brandPhotoPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        card.addView(brandPhotoPreview, UiHelper.lp(UiHelper.dp(this, 96), UiHelper.dp(this, 96)));
+        setBrandPhotoPreview(c.authorPhoto);
+        card.addView(UiHelper.spacer(this, 12));
+        card.addView(formLabel("লেখকের কথা (quote)"));
+        brandQuoteIn = input("", c.authorQuote, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        brandQuoteIn.setSingleLine(false);
+        brandQuoteIn.setMinLines(3);
+        card.addView(brandQuoteIn);
         body.addView(card);
         body.addView(UiHelper.spacer(this, 14));
 
@@ -1264,6 +1696,36 @@ public class MainActivity extends Activity {
         body.addView(UiHelper.spacer(this, 14));
 
         body.addView(publishBtnView());
+    }
+
+    private String detectSupportIconKey(AdminModels.SupportLink l) {
+        String byIcon = supportKeyFromToken(l.icon == null ? "" : l.icon.toLowerCase().trim());
+        if (byIcon != null) return byIcon;
+        String src = ((l.id == null ? "" : l.id) + " " + (l.title == null ? "" : l.title)).toLowerCase();
+        if (src.contains("telegram") || src.contains("tg") || src.contains("paper-plane")) return "telegram";
+        if (src.contains("whats")) return "whatsapp";
+        if (src.contains("mail") || src.contains("email")) return "email";
+        if (src.contains("phone") || src.contains("call")) return "phone";
+        if (src.contains("web") || src.contains("site") || src.contains("blog")) return "website";
+        return "link";
+    }
+
+    private String supportKeyFromToken(String t) {
+        if (t == null || t.isEmpty()) return null;
+        if (t.contains("telegram") || t.contains("paper-plane")) return "telegram";
+        if (t.contains("whats") || t.equals("comment")) return "whatsapp";
+        if (t.contains("mail") || t.contains("envelope")) return "email";
+        if (t.contains("phone")) return "phone";
+        if (t.contains("web") || t.contains("site") || t.contains("globe")) return "website";
+        if (t.contains("link")) return "link";
+        return null;
+    }
+
+    private TextView supportIconPreview(String key) {
+        if ("telegram".equals(key)) return Icons.brand(this, "telegram", 18, tm.txt2);
+        if ("whatsapp".equals(key)) return Icons.brand(this, "whatsapp", 18, tm.txt2);
+        String g = "email".equals(key) ? "envelope" : "phone".equals(key) ? "phone" : "website".equals(key) ? "globe" : "link";
+        return Icons.view(this, g, 18, tm.txt2);
     }
 
     private void renderSupportPage(LinearLayout body) {
@@ -1309,6 +1771,7 @@ public class MainActivity extends Activity {
         body.addView(UiKit.sectionTitle(this, tm, "Contact links"));
 
         supLinkFields.clear();
+        supLinkIcons.clear();
         if (sup.links != null) {
             for (int i = 0; i < sup.links.size(); i++) {
                 final int idx = i;
@@ -1343,6 +1806,28 @@ public class MainActivity extends Activity {
                 lc.addView(formLabel("URL"));
                 EditText uIn = input("", l.url, InputType.TYPE_TEXT_VARIATION_URI);
                 lc.addView(uIn);
+                lc.addView(UiHelper.spacer(this, 10));
+                lc.addView(formLabel("আইকন"));
+                supLinkIcons.add(detectSupportIconKey(l));
+                LinearLayout icoRow = UiHelper.hBox(this);
+                icoRow.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(this, 1), UiHelper.dp(this, 12)));
+                icoRow.setPadding(UiHelper.dp(this, 13), UiHelper.dp(this, 11), UiHelper.dp(this, 12), UiHelper.dp(this, 11));
+                icoRow.addView(supportIconPreview(supLinkIcons.get(idx)),
+                    UiHelper.lp(UiHelper.dp(this, 26), LinearLayout.LayoutParams.WRAP_CONTENT));
+                icoRow.addView(UiHelper.hSpacer(this, 8));
+                final TextView icoLabel = UiHelper.text(this,
+                    lookupLabel(SUPPORT_ICON_OPTIONS, supLinkIcons.get(idx), "সাধারণ লিংক"), 13.5f, tm.txt, Fonts.reg(this));
+                icoRow.addView(icoLabel,UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                icoRow.addView(Icons.view(this, "chevron-down", 14, tm.txt3));
+                icoRow.setOnClickListener(v -> pickOption("আইকন নির্বাচন করুন", SUPPORT_ICON_OPTIONS,
+                    supLinkIcons.get(idx), picked -> {
+                        supLinkIcons.set(idx, picked[0]);
+                        icoLabel.setText(picked[1]);
+                        icoRow.removeViewAt(0);
+                        icoRow.addView(supportIconPreview(picked[0]), 0,
+                            UiHelper.lp(UiHelper.dp(this, 26), LinearLayout.LayoutParams.WRAP_CONTENT));
+                    }));
+                lc.addView(icoRow);
                 lc.addView(UiHelper.spacer(this, 12));
 
                 TextView rmBtn = UiHelper.text(this, "লিংক সরান", 13.5f, tm.rose, Fonts.bold(this));

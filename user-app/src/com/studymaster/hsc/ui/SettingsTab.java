@@ -106,6 +106,26 @@ public class SettingsTab {
         root.addView(darkRow);
         root.addView(UiHelper.spacer(ctx, 12));
 
+        // Merged video-classes system — OFF by default (pure Study Master), opt-in here.
+        LinearLayout mergeRow = switchRow(tm, "indigo", "play",
+            "ভিডিও ক্লাস ফিচার",
+            s.mergeEnabled ? "ক্লাস ভিডিও সুবিধা চালু আছে" : "ক্লাস ভিডিও সুবিধা বন্ধ আছে",
+            s.mergeEnabled,
+            v -> {
+                boolean next = !s.mergeEnabled;
+                s.mergeEnabled = next;
+                host.setMergeClassesEnabled(next);
+                render();
+            },
+            v -> {
+                boolean next = !s.mergeEnabled;
+                s.mergeEnabled = next;
+                host.setMergeClassesEnabled(next);
+                render();
+            });
+        root.addView(mergeRow);
+        root.addView(UiHelper.spacer(ctx, 12));
+
         LinearLayout routineRow = UiKit.rowCard(ctx, tm, "indigo", "calendar-day",
             "ক্লাস রুটিন", "ক্লাস, সময় ও শিক্ষক বদলান", "chevron");
         routineRow.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openRoutineEditor(); });
@@ -249,7 +269,7 @@ public class SettingsTab {
     private LinearLayout switchRow(ThemeManager tm, String kind, String icon, String title, String sub,
                                    boolean on, View.OnClickListener switchClick, View.OnClickListener rowClick) {
         LinearLayout row = UiHelper.hBox(ctx);
-        row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 22)));
+        row.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 18)));
         row.setElevation(0);
         int px = UiHelper.dp(ctx, 14);
         row.setPadding(px, UiHelper.dp(ctx, 13), px, UiHelper.dp(ctx, 13));
@@ -260,7 +280,12 @@ public class SettingsTab {
         col.addView(UiHelper.spacer(ctx, 2));
         col.addView(UiHelper.text(ctx, sub, 12, tm.txt2, Fonts.reg(ctx)));
         row.addView(col, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(UiHelper.hSpacer(ctx, 14));
         FrameLayout sw = UiKit.switchUi(ctx, tm, on);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+                UiHelper.dp(ctx, 48), UiHelper.dp(ctx, 28));
+        swLp.gravity = Gravity.CENTER_VERTICAL;
+        sw.setLayoutParams(swLp);
         sw.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); switchClick.onClick(v); });
         row.addView(sw);
         row.setOnClickListener(rowClick);

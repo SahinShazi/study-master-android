@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ system splash: pure white with a transparent icon, so the
+         first thing the user sees is our animated video splash, not a big
+         static launcher icon. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/splash_white</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_transparent</item>
+        <item name="android:windowBackground">@color/splash_white</item>
+        <item name="android:statusBarColor">@color/splash_white</item>
+        <item name="android:navigationBarColor">@color/splash_white</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:colorAccent">@color/dark_brand</item>
+    </style>
+</resources>

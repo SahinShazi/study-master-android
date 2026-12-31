@@ -155,6 +155,7 @@ public class AppState {
     public int revGapDays = 7;
     public int dailyGoalMinutes = 120;
     public String theme = "dark";
+    public boolean mergeEnabled = false;
     public String focusChapterId = "";
     public long rev = 0;
     public AcademicProfile academic = null;
@@ -257,6 +258,7 @@ public class AppState {
         o.put("revGapDays", revGapDays > 0 ? revGapDays : 7);
         o.put("dailyGoalMinutes", dailyGoalMinutes > 0 ? dailyGoalMinutes : 120);
         o.put("theme", theme == null ? "dark" : theme);
+        o.put("mergeEnabled", mergeEnabled);
         o.put("focusChapterId", focusChapterId == null ? "" : focusChapterId);
         o.put("rev", rev);
         if (academic != null) {
@@ -317,6 +319,7 @@ public class AppState {
         if (s.dailyGoalMinutes <= 0) s.dailyGoalMinutes = 120;
         String th = o.optString("theme", "dark");
         s.theme = ("light".equals(th)) ? "light" : "dark";
+        s.mergeEnabled = o.optBoolean("mergeEnabled", false);
         s.focusChapterId = o.optString("focusChapterId", "");
         if ("null".equals(s.focusChapterId)) s.focusChapterId = "";
         s.rev = o.optLong("rev", 0L);

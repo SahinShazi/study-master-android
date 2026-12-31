@@ -61,6 +61,8 @@ public final class Icons {
         SOLID.put("flask", "\uf0c3");
         SOLID.put("gauge-high", "\uf3fd");
         SOLID.put("globe", "\uf0ac");
+        SOLID.put("telegram", "\uf2c7");
+        SOLID.put("phone", "\uf095");
         SOLID.put("graduation-cap", "\uf19d");
         SOLID.put("hourglass-half", "\uf252");
         SOLID.put("image", "\uf03e");
@@ -144,6 +146,8 @@ public final class Icons {
         REGULAR.put("clock", "\uf017");
         REGULAR.put("user", "\uf007");
         BRANDS.put("facebook-f", "\uf39e");
+        BRANDS.put("telegram", "\uf3fe");
+        BRANDS.put("whatsapp", "\uf232");
         BRANDS.put("google-drive", "\uf3aa");
         BRANDS.put("instagram", "\uf16d");
         BRANDS.put("tiktok", "\ue07b");

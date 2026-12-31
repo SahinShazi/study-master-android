@@ -542,6 +542,33 @@ public class SyllabusTab {
         body.addView(controls);
         body.addView(UiHelper.spacer(ctx, 12));
 
+        // Video classes for this chapter (merged Classes feature)
+        LinearLayout videoRow = UiHelper.hBox(ctx);
+        LinearLayout watchBtn = UiHelper.hBox(ctx);
+        watchBtn.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 10)));
+        watchBtn.setPadding(UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 8), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 8));
+        watchBtn.addView(Icons.view(ctx, "play", 11, tm.brand));
+        watchBtn.addView(UiHelper.hSpacer(ctx, 6));
+        watchBtn.addView(UiHelper.text(ctx, "ভিডিও ক্লাস", 11.5f, tm.txt, Fonts.bold(ctx)));
+        watchBtn.setClickable(true);
+        watchBtn.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openChapterVideos(c.id); });
+        videoRow.addView(watchBtn);
+        videoRow.addView(UiHelper.hSpacer(ctx, 8));
+        LinearLayout addVidBtn = UiHelper.hBox(ctx);
+        addVidBtn.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 10)));
+        addVidBtn.setPadding(UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 8), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 8));
+        addVidBtn.addView(Icons.view(ctx, "plus", 11, tm.brand));
+        addVidBtn.addView(UiHelper.hSpacer(ctx, 6));
+        addVidBtn.addView(UiHelper.text(ctx, "ভিডিও যোগ করুন", 11.5f, tm.txt, Fonts.bold(ctx)));
+        addVidBtn.setClickable(true);
+        addVidBtn.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.openAddVideoForChapter(c.id); });
+        videoRow.addView(addVidBtn);
+        if (host.state() != null && host.state().mergeEnabled) {
+            body.addView(UiHelper.spacer(ctx, 10));
+            body.addView(videoRow);
+            body.addView(UiHelper.spacer(ctx, 12));
+        }
+
         // Notes with editor toggle + clickable link pills (existing behaviour)
         boolean isEditing = editingNotes.contains(c.id);
         LinearLayout noteHead = UiHelper.hBox(ctx);

@@ -31,6 +31,9 @@ public interface AppHost {
     void toggleTheme();
     void startStudyWith(String chapterId, int minutes);
     void jumpToChapter(String chapterId);
+    void openChapterVideos(String chapterId);
+    void setMergeClassesEnabled(boolean enabled);
+    void openAddVideoForChapter(String chapterId);
     void openRoutine();
     void openAuthModal();
     void openProfileModal();

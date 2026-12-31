@@ -82,7 +82,7 @@ public class DashboardTab {
         this.headerAvatarWrap = new FrameLayout(ctx);
         int avs = UiHelper.dp(ctx, 42);
         headerAvatarWrap.setLayoutParams(UiHelper.lp(avs, avs));
-        headerAvatarWrap.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.goTab(3); });
+        headerAvatarWrap.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); host.goTab(4); });
         fixedHeader.addView(headerAvatarWrap);
         shellBox.addView(fixedHeader, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));

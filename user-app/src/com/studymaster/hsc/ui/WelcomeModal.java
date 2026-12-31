@@ -5,6 +5,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -14,6 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.studymaster.hsc.data.RemoteConfigManager;
 import com.studymaster.hsc.data.SyllabusData;
 
 /**
@@ -37,6 +40,8 @@ public class WelcomeModal {
 
     public void show() {
         ThemeManager tm = host.theme();
+        final RemoteConfigManager.Config cfg = host.remoteConfig() != null
+            ? host.remoteConfig().get() : new RemoteConfigManager.Config();
         Dialog d = new Dialog(ctx, android.R.style.Theme_DeviceDefault_NoActionBar);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setCancelable(false);
@@ -74,8 +79,7 @@ public class WelcomeModal {
         top.addView(UiHelper.text(ctx, "Study Master", 15.5f, tm.txt, Fonts.bold(ctx)),
             UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         TextView skipBtn = UiHelper.text(ctx, "স্কিপ", 12.5f, tm.txt2, Fonts.bold(ctx));
-        skipBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 99)));
-        skipBtn.setPadding(UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 7), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 7));
+        skipBtn.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10));
         skipBtn.setOnClickListener(v -> { d.dismiss(); if (listener != null) listener.onFinished(); });
         top.addView(skipBtn);
         root.addView(top);
@@ -137,21 +141,22 @@ public class WelcomeModal {
             skipBtn.setVisibility(idx[0] == 3 ? View.GONE : View.VISIBLE);
 
             if (idx[0] == 3) {
-                int avSize = UiHelper.dp(ctx, 132);
+                int avSize = UiHelper.dp(ctx, 168);
                 FrameLayout avFrame = new FrameLayout(ctx);
-                avFrame.setBackground(tm.circle(Color.WHITE, 0, 0));
+                avFrame.setBackground(tm.circle(tm.btnAmber2, 0, 0));
                 avFrame.setElevation(0);
-                ImageView av = UiKit.avatar(ctx, "", 122);
+                avFrame.setClipChildren(false);
+                ImageView av = new ImageView(ctx);
+                av.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 av.setLayoutParams(new FrameLayout.LayoutParams(
-                    UiHelper.dp(ctx, 122), UiHelper.dp(ctx, 122), Gravity.CENTER));
-                Bitmap ab = UiHelper.loadAssetBitmap(ctx, "images/author.jpg");
-                if (ab != null) av.setImageBitmap(UiHelper.toCircularBitmap(ab, UiHelper.dp(ctx, 122)));
+                    UiHelper.dp(ctx, 154), UiHelper.dp(ctx, 154), Gravity.CENTER));
+                loadAuthorPhoto(av, cfg);
                 avFrame.addView(av);
                 stage.addView(avFrame, UiHelper.lp(avSize, avSize));
                 stage.addView(UiHelper.spacer(ctx, 18));
             } else {
                 WelcomeArtView art = new WelcomeArtView(ctx, idx[0], tm);
-                stage.addView(art, UiHelper.lp(UiHelper.dp(ctx, 230), UiHelper.dp(ctx, 180)));
+                stage.addView(art, UiHelper.lp(UiHelper.dp(ctx, 260), UiHelper.dp(ctx, 205)));
                 stage.addView(UiHelper.spacer(ctx, 6));
             }
 
@@ -159,7 +164,7 @@ public class WelcomeModal {
                 addCentered(stage, "পড়াশোনা এখন আরও গোছানো", 23, tm.txt, Fonts.bold(ctx));
                 stage.addView(UiHelper.spacer(ctx, 9));
                 addCentered(stage,
-                    "আজ কী পড়বেন, কতটুকু শেষ হয়েছে আর পরীক্ষা কতদূরে — সব এক জায়গায়, সম্পূর্ণ বাংলায়। ইন্টারনেট ছাড়াও চলবে।",
+                    "আজ কী পড়বেন, কতটুকু শেষ হয়েছে আর পরীক্ষা কতদূরে — সব এক জায়গায়, সম্পূর্ণ বাংলায়।",
                     13.5f, tm.txt2, Fonts.reg(ctx));
                 stage.addView(UiHelper.spacer(ctx, 16));
                 int subjCount = SyllabusData.FULL_SYLLABUS.size();
@@ -173,47 +178,46 @@ public class WelcomeModal {
                 addCentered(stage, "আপনার পড়ার সঙ্গী", 22, tm.txt, Fonts.bold(ctx));
                 stage.addView(UiHelper.spacer(ctx, 12));
                 addFeatureCard(stage, tm, "green", "bullseye", "আজকের প্ল্যান ও রিমাইন্ডার",
-                    "প্রতিদিনের ছোট লক্ষ্য আর সময়মতো রিমাইন্ডার আপনাকে পড়তে বসতে সাহায্য করবে।");
+                    "প্রতিদিনের ছোট লক্ষ্য আর সময়মতো রিমাইন্ডার");
                 stage.addView(UiHelper.spacer(ctx, 10));
                 addFeatureCard(stage, tm, "indigo", "book-open", "৬ ধাপে অধ্যায় শেষ",
-                    "থিওরি, নোট, অনুশীলন, MCQ, CQ আর রিভিশন — প্রতি অধ্যায়ের পূর্ণ চিত্র এক নজরে।");
+                    "থিওরি, নোট, অনুশীলন, MCQ, CQ, রিভিশন");
                 stage.addView(UiHelper.spacer(ctx, 10));
                 addFeatureCard(stage, tm, "amber", "stopwatch", "ফোকাস টাইমার ও স্টাডি রুম",
-                    "টাইমার চালিয়ে মনোযোগে পড়ুন, বন্ধুদের সঙ্গে একসাথে ফোকাস ধরে রাখুন।");
+                    "বন্ধুদের সঙ্গে মনোযোগ ধরে রাখুন");
             } else if (idx[0] == 2) {
                 addCentered(stage, "মাত্র তিন ধাপেই শুরু", 22, tm.txt, Fonts.bold(ctx));
                 stage.addView(UiHelper.spacer(ctx, 12));
                 addGuideStep(stage, tm, "১", "নিজের ক্লাস বেছে নিন",
-                    "শ্রেণি, বিভাগ আর পরীক্ষার সাল দিলেই আপনার সিলেবাস ও রুটিন তৈরি হয়ে যাবে।");
+                    "শ্রেণি, বিভাগ আর পরীক্ষার সাল দিন");
                 stage.addView(UiHelper.spacer(ctx, 10));
                 addGuideStep(stage, tm, "২", "আজকের কাজ থেকে শুরু করুন",
-                    "হোম স্ক্রিনে আজকের সবচেয়ে জরুরি অধ্যায়টি এক ট্যাপে টাইমারে খুলুন।");
+                    "জরুরি অধ্যায়টি এক ট্যাপে টাইমারে খুলুন");
                 stage.addView(UiHelper.spacer(ctx, 10));
                 addGuideStep(stage, tm, "৩", "প্রতিদিন একটু করে এগোন",
-                    "ধারা, সাপ্তাহিক রিপোর্ট আর বন্ধুদের সঙ্গে পড়া আপনাকে নিয়মিত রাখবে।");
+                    "ধারা, সাপ্তাহিক রিপোর্ট ও বন্ধুদের সঙ্গে পড়া");
             } else {
-                addCentered(stage, "একটি কথা আপনার জন্য", 21, tm.txt, Fonts.bold(ctx));
+                addCentered(stage, "একটি কথা আপনার জন্য", 22, tm.txt, Fonts.bold(ctx));
                 stage.addView(UiHelper.spacer(ctx, 12));
                 LinearLayout authorCard = UiHelper.vBox(ctx);
                 authorCard.setGravity(Gravity.CENTER_HORIZONTAL);
                 authorCard.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 18)));
                 authorCard.setClipToOutline(true);
                 authorCard.setElevation(0);
-                authorCard.setPadding(UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 18));
-                addCentered(authorCard, "শাহিন শাজী (Sahin Shazi)", 18, tm.txt, Fonts.bold(ctx));
-                authorCard.addView(UiHelper.spacer(ctx, 3));
-                addCentered(authorCard, "Creator & Developer • Study Master", 12, tm.brand, Fonts.semi(ctx));
-                authorCard.addView(UiHelper.spacer(ctx, 10));
-                addCentered(authorCard,
-                    "\"প্রতিটি শিক্ষার্থীর পড়াশোনা হোক পরিষ্কার, ছোট ছোট লক্ষ্যে ভরা আর আনন্দের। প্রতিদিন একটু করে এগোলেই সাফল্য একদিন ধরা দেবে।\"",
-                    12.5f, tm.txt2, Fonts.reg(ctx));
+                int acp = UiHelper.dp(ctx, 18);
+                authorCard.setPadding(acp, acp, acp, acp);
+                String quote = (cfg.authorQuote != null && !cfg.authorQuote.trim().isEmpty()) ? cfg.authorQuote.trim()
+                    : "\"প্রতিটি শিক্ষার্থীর পড়াশোনা হোক পরিষ্কার, ছোট ছোট লক্ষ্যে ভরা আর আনন্দের। প্রতিদিন একটু করে এগোলেই সাফল্য একদিন ধরা দেবে।\"";
+                addCentered(authorCard, quote, 13.5f, tm.txt2, Fonts.reg(ctx));
                 authorCard.addView(UiHelper.spacer(ctx, 12));
-                TextView ver = UiHelper.text(ctx, "ভার্সন ২.৫.০ • আপনার সঙ্গেই আছি", 11.5f, tm.tileAmberIcon, Fonts.bold(ctx));
-                ver.setGravity(Gravity.CENTER);
-                ver.setBackground(tm.round(tm.tileAmberBg, UiHelper.dp(ctx, 99)));
-                ver.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 5), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 5));
-                authorCard.addView(ver, UiHelper.lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                addCentered(authorCard, (cfg.authorName != null && !cfg.authorName.isEmpty()) ? cfg.authorName : "শাহিন শাজী (Sahin Shazi)", 16, tm.txt, Fonts.bold(ctx));
+                authorCard.addView(UiHelper.spacer(ctx, 3));
+                addCentered(authorCard, "Creator & Developer • Study Master", 11.5f, tm.txt2, Fonts.reg(ctx));
                 stage.addView(authorCard, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                stage.addView(UiHelper.spacer(ctx, 12));
+                TextView ver = UiHelper.text(ctx, "ভার্সন " + bnDigits(appVersionName()) + " • আপনার সঙ্গেই আছি", 12.5f, tm.tileAmberIcon, Fonts.bold(ctx));
+                ver.setGravity(Gravity.CENTER);
+                stage.addView(ver, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             }
 
             stage.setAlpha(0.4f);
@@ -234,6 +238,43 @@ public class WelcomeModal {
         d.show();
     }
 
+
+    private void loadAuthorPhoto(ImageView av, RemoteConfigManager.Config cfg) {
+        Bitmap ph = UiHelper.loadAssetBitmap(ctx, "images/logo_light.png");
+        if (ph != null) av.setImageBitmap(UiHelper.toCircularBitmap(ph, UiHelper.dp(ctx, 154)));
+        String photo = cfg != null ? cfg.authorPhoto : null;
+        if (photo == null || photo.trim().isEmpty()) return;
+        photo = photo.trim();
+        if (photo.startsWith("data:") || photo.indexOf("base64,") > 0) {
+            Bitmap b = UiHelper.decodeBase64Bitmap(photo);
+            if (b != null) av.setImageBitmap(UiHelper.toCircularBitmap(b, UiHelper.dp(ctx, 154)));
+        } else if (photo.startsWith("http")) {
+            final String url = photo;
+            new Thread(() -> {
+                Bitmap b = UiHelper.downloadBitmap(url);
+                if (b != null) new Handler(Looper.getMainLooper()).post(() -> {
+                    try { av.setImageBitmap(UiHelper.toCircularBitmap(b, UiHelper.dp(ctx, 154))); } catch (Exception ignored) {}
+                });
+            }).start();
+        }
+    }
+
+    private String appVersionName() {
+        try { return ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName; }
+        catch (Exception e) { return ""; }
+    }
+
+    private static String bnDigits(String s) {
+        if (s == null) return "";
+        String[] d = {"০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"};
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= '0' && ch <= '9') b.append(d[ch - '0']); else b.append(ch);
+        }
+        return b.toString();
+    }
+
     private void addCentered(LinearLayout box, String text, float sp, int col, android.graphics.Typeface tf) {
         TextView tv = UiHelper.text(ctx, text, sp, col, tf);
         tv.setGravity(Gravity.CENTER);
@@ -248,8 +289,6 @@ public class WelcomeModal {
             LinearLayout p = UiHelper.hBox(ctx);
             p.setBackground(tm.round(tm.tileIndigoBg, UiHelper.dp(ctx, 99)));
             p.setPadding(UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 7), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 7));
-            p.addView(Icons.view(ctx, items[i][0], 10.5f, tm.tileIndigoIcon));
-            p.addView(UiHelper.hSpacer(ctx, 5));
             p.addView(UiHelper.text(ctx, items[i][1], 11, tm.tileIndigoIcon, Fonts.bold(ctx)));
             row.addView(p);
             if (i < items.length - 1) row.addView(UiHelper.hSpacer(ctx, 6));

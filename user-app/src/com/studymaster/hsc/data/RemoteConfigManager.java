@@ -85,6 +85,8 @@ public class RemoteConfigManager {
         public AppUpdate appUpdate = new AppUpdate();
         public String appName = "Study Master";
         public String authorName = "শাহিন শাজী (Sahin Shazi)";
+        public String authorPhoto = "";
+        public String authorQuote = "\"প্রতিটি শিক্ষার্থীর পড়াশোনা হোক পরিষ্কার, ছোট ছোট লক্ষ্যে ভরা আর আনন্দের। প্রতিদিন একটু করে এগোলেই সাফল্য একদিন ধরা দেবে।\"";
         public String tagline = "";
         public boolean routineEnabled = true;
         public boolean timerEnabled = true;
@@ -206,6 +208,9 @@ public class RemoteConfigManager {
             if (!anm.isEmpty()) cfg.appName = anm;
             String auth = br.optString("authorName", "");
             if (!auth.isEmpty()) cfg.authorName = auth;
+            cfg.authorPhoto = br.optString("authorPhoto", "");
+            String aq = br.optString("authorQuote", "");
+            if (!aq.isEmpty()) cfg.authorQuote = aq;
             cfg.tagline = br.optString("tagline", "");
         }
         JSONObject ff = o.optJSONObject("featureFlags");

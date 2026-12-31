@@ -11,6 +11,8 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
+import java.util.Comparator;
+import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Iterator;
@@ -461,6 +463,128 @@ public class AdminFirebaseApi {
                 postErr(cb, "সেভ ব্যর্থ: " + e.getMessage());
             }
         });
+    }
+
+    // ---------- SUPPORT CHAT ----------
+    public void fetchSupportThreads(Callback<List<AdminModels.SupportThread>> cb) {
+        executor.execute(() -> {
+            try {
+                String raw = httpRaw("GET", RTDB_URL + "/support_threads.json", null);
+                List<AdminModels.SupportThread> out = new ArrayList<>();
+                if (raw != null && !raw.trim().isEmpty() && !"null".equals(raw.trim())) {
+                    JSONObject all = new JSONObject(raw);
+                    Iterator<String> it = all.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        JSONObject o = all.optJSONObject(k);
+                        if (o != null) out.add(parseSupportThread(k, o));
+                    }
+                }
+                Collections.sort(out, new Comparator<AdminModels.SupportThread>() {
+                    @Override public int compare(AdminModels.SupportThread a, AdminModels.SupportThread b) {
+                        return Long.compare(b.updatedAt, a.updatedAt);
+                    }
+                });
+                postOk(cb, out);
+            } catch (Exception e) {
+                postErr(cb, "সাপোর্ট ইনবক্স লোড ব্যর্থ: " + e.getMessage());
+            }
+        });
+    }
+
+    public void fetchSupportThread(final String tid, Callback<AdminModels.SupportThread> cb) {
+        executor.execute(() -> {
+            try {
+                String raw = httpRaw("GET", RTDB_URL + "/support_threads/" + tid + ".json", null);
+                postOk(cb, parseSupportThread(tid, (raw == null || raw.trim().isEmpty() || "null".equals(raw.trim())) ? new JSONObject() : new JSONObject(raw)));
+            } catch (Exception e) {
+                postErr(cb, "মেসেজ লোড ব্যর্থ: " + e.getMessage());
+            }
+        });
+    }
+
+    public void sendSupportReply(final String tid, final String text, final String image, Callback<Boolean> cb) {
+        executor.execute(() -> {
+            try {
+                long ts = System.currentTimeMillis();
+                JSONObject m = new JSONObject();
+                m.put("from", "admin");
+                m.put("text", text == null ? "" : text);
+                if (image != null && !image.isEmpty()) m.put("image", image);
+                m.put("ts", ts);
+                m.put("seen", false);
+                httpRaw("POST", RTDB_URL + "/support_threads/" + tid + "/messages.json", m.toString());
+                JSONObject meta = new JSONObject();
+                meta.put("updatedAt", ts);
+                meta.put("lastText", (text != null && !text.trim().isEmpty()) ? text.trim() : "[ছবি]");
+                meta.put("unreadAdmin", false);
+                httpRaw("PATCH", RTDB_URL + "/support_threads/" + tid + ".json", meta.toString());
+                JSONObject seenPatch = new JSONObject();
+                seenPatch.put("userSeenUpTo", ts);
+                httpRaw("PATCH", RTDB_URL + "/support_threads/" + tid + ".json", seenPatch.toString());
+                postOk(cb, true);
+            } catch (Exception e) {
+                postErr(cb, "উত্তর পাঠানো যায়নি: " + e.getMessage());
+            }
+        });
+    }
+
+    public void markSupportSeen(final String tid, Callback<Boolean> cb) {
+        executor.execute(() -> {
+            try {
+                JSONObject p = new JSONObject();
+                p.put("unreadAdmin", false);
+                p.put("userSeenUpTo", System.currentTimeMillis());
+                httpRaw("PATCH", RTDB_URL + "/support_threads/" + tid + ".json", p.toString());
+                postOk(cb, true);
+            } catch (Exception ignored) {
+                if (cb != null) postOk(cb, false);
+            }
+        });
+    }
+
+    private AdminModels.SupportThread parseSupportThread(String tid, JSONObject o) {
+        AdminModels.SupportThread t = new AdminModels.SupportThread();
+        t.id = tid;
+        t.userName = o.optString("userName", "");
+        t.userEmail = o.optString("userEmail", "");
+        t.lastText = o.optString("lastText", "");
+        t.updatedAt = o.optLong("updatedAt", 0);
+        t.userSeenUpTo = o.optLong("userSeenUpTo", 0);
+        t.unreadAdmin = o.optBoolean("unreadAdmin", false);
+        Object mObj = o.opt("messages");
+        if (mObj instanceof JSONObject) {
+            JSONObject msgs = (JSONObject) mObj;
+            Iterator<String> it = msgs.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                JSONObject mo = msgs.optJSONObject(k);
+                if (mo != null) t.messages.add(parseSupportMsg(k, mo));
+            }
+        } else if (mObj instanceof JSONArray) {
+            JSONArray arr = (JSONArray) mObj;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject mo = arr.optJSONObject(i);
+                if (mo != null) t.messages.add(parseSupportMsg(String.valueOf(i), mo));
+            }
+        }
+        Collections.sort(t.messages, new Comparator<AdminModels.SupportMsg>() {
+            @Override public int compare(AdminModels.SupportMsg a, AdminModels.SupportMsg b) {
+                return Long.compare(a.ts, b.ts);
+            }
+        });
+        return t;
+    }
+
+    private AdminModels.SupportMsg parseSupportMsg(String key, JSONObject mo) {
+        AdminModels.SupportMsg m = new AdminModels.SupportMsg();
+        m.id = key;
+        m.from = mo.optString("from", "user");
+        m.text = mo.optString("text", "");
+        m.image = mo.optString("image", "");
+        m.ts = mo.optLong("ts", 0);
+        m.seen = mo.optBoolean("seen", false);
+        return m;
     }
 
     // ---------- CURRICULUM ----------

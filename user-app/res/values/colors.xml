@@ -6,4 +6,6 @@
     <color name="light_bg">#FFF5F6FB</color>
     <color name="light_bg2">#FFF6F7FC</color>
     <color name="light_brand">#FF2B3FE0</color>
+    <color name="splash_white">#FFFFFF</color>
+    <color name="splash_dark">#FF141736</color>
 </resources>

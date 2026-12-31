@@ -50,7 +50,7 @@ javac --release 8 -encoding UTF-8 \
 
 echo "[4/6] Converting bytecode to DEX with d8..."
 mapfile -t CLASS_FILES < <(find "$BUILD_DIR/classes" -name "*.class" | sort)
-d8 --min-api 24 \
+d8 --min-api 26 \
   --lib "$ANDROID_JAR" \
   --output "$BUILD_DIR/dex" \
   "${CLASS_FILES[@]}"

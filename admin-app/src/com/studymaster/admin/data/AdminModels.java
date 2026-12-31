@@ -222,6 +222,26 @@ public final class AdminModels {
         public long since = 0, updatedAt = 0;
     }
 
+    // ---------- support chat ----------
+    public static class SupportMsg {
+        public String id = "", from = "user", text = "", image = "";
+        public long ts = 0;
+        public boolean seen = false;
+    }
+
+    public static class SupportThread {
+        public String id = "";
+        public String userName = "", userEmail = "", lastText = "";
+        public long updatedAt = 0, userSeenUpTo = 0;
+        public boolean unreadAdmin = false;
+        public final java.util.List<SupportMsg> messages = new java.util.ArrayList<>();
+        public int unreadCount() {
+            int n = 0;
+            for (SupportMsg m : messages) if ("user".equals(m.from) && m.ts > userSeenUpTo) n++;
+            return n;
+        }
+    }
+
     public static class AppConfig {
         public boolean annActive = false;
         public String annId = "ann_1";
@@ -242,6 +262,8 @@ public final class AdminModels {
 
         public String appName = "Study Master";
         public String authorName = "শাহিন শাজী (Sahin Shazi)";
+        public String authorPhoto = "";
+        public String authorQuote = "\"প্রতিটি শিক্ষার্থীর পড়াশোনা হোক পরিষ্কার, ছোট ছোট লক্ষ্যে ভরা আর আনন্দের। প্রতিদিন একটু করে এগোলেই সাফল্য একদিন ধরা দেবে।\"";
         public String tagline = "";
 
         public boolean routineEnabled = true;
@@ -282,6 +304,8 @@ public final class AdminModels {
             JSONObject br = new JSONObject();
             br.put("appName", appName);
             br.put("authorName", authorName);
+            br.put("authorPhoto", authorPhoto == null ? "" : authorPhoto);
+            br.put("authorQuote", authorQuote == null ? "" : authorQuote);
             br.put("tagline", tagline);
             root.put("branding", br);
 
@@ -370,6 +394,9 @@ public final class AdminModels {
             if (br != null) {
                 c.appName = br.optString("appName", "Study Master");
                 c.authorName = br.optString("authorName", "শাহিন শাজী (Sahin Shazi)");
+                c.authorPhoto = br.optString("authorPhoto", "");
+                String aq2 = br.optString("authorQuote", "");
+                if (!aq2.isEmpty()) c.authorQuote = aq2;
                 c.tagline = br.optString("tagline", "");
             }
             JSONObject ff = o.optJSONObject("featureFlags");

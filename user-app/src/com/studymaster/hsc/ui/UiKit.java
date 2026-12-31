@@ -121,10 +121,25 @@ public final class UiKit {
 
     public static LinearLayout screenHeader(Context ctx, ThemeManager tm, String title, String sub) {
         LinearLayout h = UiHelper.vBox(ctx);
-        h.addView(UiHelper.text(ctx, title, 26, tm.txt, Fonts.bold(ctx)));
+        h.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        h.setClipChildren(false);
+        h.setClipToPadding(false);
+        h.setPadding(0, 0, 0, UiHelper.dp(ctx, 2));
+        TextView titleView = UiHelper.text(ctx, title, 26, tm.txt, Fonts.bold(ctx));
+        titleView.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        h.addView(titleView);
         if (sub != null && !sub.isEmpty()) {
-            h.addView(UiHelper.spacer(ctx, 3));
-            h.addView(UiHelper.text(ctx, sub, 13, tm.txt2, Fonts.reg(ctx)));
+            h.addView(UiHelper.spacer(ctx, 4));
+            TextView subView = UiHelper.text(ctx, sub, 13, tm.txt2, Fonts.reg(ctx));
+            subView.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            subView.setPadding(0, UiHelper.dp(ctx, 2), 0, UiHelper.dp(ctx, 4));
+            // Bengali glyphs (Hind Siliguri) can exceed the measured line box;
+            // extra min-height keeps descenders from being clipped/overlapped.
+            subView.setMinHeight(Math.round(13 * ctx.getResources().getDisplayMetrics().scaledDensity * 1.85f));
+            h.addView(subView);
         }
         return h;
     }

@@ -9,7 +9,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Movie;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -36,6 +38,8 @@ import com.studymaster.hsc.data.SyllabusData;
 import com.studymaster.hsc.data.UserProfile;
 import com.studymaster.hsc.ui.AppHost;
 import com.studymaster.hsc.ui.ConfettiView;
+import com.studymaster.hsc.ui.ClassesTab;
+import com.studymaster.hsc.classes.ClassesPlayerActivity;
 import com.studymaster.hsc.ui.DashboardTab;
 import com.studymaster.hsc.ui.Fonts;
 import com.studymaster.hsc.ui.Icons;
@@ -128,12 +132,24 @@ public class MainActivity extends Activity implements AppHost {
     private TextView toastIcon;
     private TextView toastText;
     private ConfettiView confettiView;
-    private ImageView splashView;
+    private FrameLayout splashOverlay;
+    private GifSplashView splashGifView;
+    private ImageView splashFallback;
+    private long splashStartMs = 0;
+    private long splashDurationMs = 3000;
+    private boolean splashAnimEnded = false;
+    private boolean splashDark = false;
+    private boolean splashDone = false;
+    private boolean activityResumed = false;
+    private Runnable afterSplash;
+    private final Runnable splashSafety = this::finishSplash;
+    private final Runnable splashTick = this::runSplashTick;
 
     private DashboardTab dashboardTab;
     private SyllabusTab syllabusTab;
     private TimerTab timerTab;
     private ProfileTab profileTab;
+    private ClassesTab classesTab;
     private ModalHelper modals;
     private OnboardingModal onboardingModal;
     private WelcomeModal welcomeModal;
@@ -255,13 +271,11 @@ public class MainActivity extends Activity implements AppHost {
         });
 
         buildRootUI();
-        // CRITICAL: On first launch, hide home chrome completely behind opaque splash so ZERO flash occurs!
-        if (!storage.hasSeenWelcome()) {
-            shell.setVisibility(View.INVISIBLE);
-            navBar.setVisibility(View.INVISIBLE);
-            View navDiv = rootFrame.findViewWithTag("navDiv");
-            if (navDiv != null) navDiv.setVisibility(View.INVISIBLE);
-        }
+        // Hide home chrome completely behind the opaque white animated splash so ZERO flash occurs!
+        shell.setVisibility(View.INVISIBLE);
+        navBar.setVisibility(View.INVISIBLE);
+        View navDiv = rootFrame.findViewWithTag("navDiv");
+        if (navDiv != null) navDiv.setVisibility(View.INVISIBLE);
         setContentView(rootFrame);
 
         // Register TimerService live broadcast receiver & schedule closed-app background checker
@@ -289,15 +303,15 @@ public class MainActivity extends Activity implements AppHost {
         };
         main.postDelayed(liveRemotePollRunnable, 20000);
 
-        // Smooth launch transition: NEVER flash home screen before Welcome!
-        main.postDelayed(() -> {
+        // Play the animated splash first, then continue the launch flow exactly once.
+        runAfterSplash(() -> {
             if (!storage.hasSeenWelcome()) {
                 welcomeModal.show();
             } else {
                 revealHomeUI();
                 runLaunchAuthFlow();
             }
-        }, storage.hasSeenWelcome() ? 120 : 450);
+        });
 
         // Restore Firebase session if logged in
         if (firebase.isLoggedIn()) {
@@ -348,6 +362,28 @@ public class MainActivity extends Activity implements AppHost {
         syllabusTab = new SyllabusTab(this, this);
         timerTab = new TimerTab(this, this);
         profileTab = new ProfileTab(this, this);
+        classesTab = new ClassesTab(this, this);
+        ClassesPlayerActivity.setProgressListener(new ClassesPlayerActivity.ProgressListener() {
+            @Override public void onProgress(long deltaSec) {
+                if (deltaSec <= 0 || state == null) return;
+                state.addStudySeconds(SyllabusData.todayStr(), deltaSec);
+                state.markActivity();
+                save(false);
+                refreshStatsOnly();
+            }
+            @Override public void onCompleted(String chapterId) {
+                if (state == null || chapterId == null || chapterId.isEmpty()) return;
+                try {
+                    AppState.ChapterProgress pr = state.prog(chapterId);
+                    if (pr != null && !pr.getStep("theory")) {
+                        pr.setStep("theory", true);
+                        save(false);
+                        refreshStatsOnly();
+                        if (syllabusTab != null) syllabusTab.renderList();
+                    }
+                } catch (Exception ignored) {}
+            }
+        });
         tabHost.addView(dashboardTab.view(), new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         tabHost.addView(syllabusTab.view(), new FrameLayout.LayoutParams(
@@ -355,6 +391,8 @@ public class MainActivity extends Activity implements AppHost {
         tabHost.addView(timerTab.view(), new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         tabHost.addView(profileTab.view(), new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        tabHost.addView(classesTab.view(), new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         shell.addView(tabHost, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -391,13 +429,182 @@ public class MainActivity extends Activity implements AppHost {
         rootFrame.addView(confettiView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // No splash screen: home UI shows immediately.
-        splashView = null;
+        // Animated pure-white splash overlay (plays the logo animation, then fades out).
+        buildSplashOverlay();
 
         paintChrome();
         goTab(0);
         dashboardTab.render();
         syllabusTab.renderList();
+    }
+
+    private void buildSplashOverlay() {
+        // Pure-white animated GIF splash. The GIF is drawn frame-by-frame on a
+        // custom view starting from its first visible frame; the app is
+        // revealed only after the animation really ends (with a static-logo
+        // fallback if GIF decoding ever fails on this device).
+        splashStartMs = android.os.SystemClock.elapsedRealtime();
+        splashDark = state != null && "dark".equals(state.theme);
+        final int splashBg = splashDark && tm != null ? tm.bg2 : Color.WHITE;
+        splashOverlay = new FrameLayout(this);
+        splashOverlay.setBackgroundColor(splashBg);
+        splashOverlay.setClickable(true);
+        splashOverlay.setFocusable(true);
+        splashOverlay.setElevation(UiHelper.dp(this, 50));
+        splashOverlay.setOnClickListener(v -> finishSplash());
+
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int size = (int) (Math.min(screenW, screenH) * 0.80f);
+
+        Movie movie = null;
+        try (InputStream is = getResources().openRawResource(splashDark ? R.raw.splash_dark : R.raw.splash)) {
+            movie = Movie.decodeStream(is);
+        } catch (Exception ignored) {}
+        if (movie != null && movie.width() > 0 && movie.height() > 0) {
+            splashDurationMs = movie.duration() > 0 ? movie.duration() : 3000;
+            splashGifView = new GifSplashView(this, movie);
+            splashGifView.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            splashOverlay.addView(splashGifView);
+        }
+
+        // Static final logo at exactly the GIF's last-frame geometry; shown
+        // only if GIF decoding fails on this device.
+        splashFallback = new ImageView(this);
+        splashFallback.setBackgroundColor(splashBg);
+        splashFallback.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        splashFallback.setLayoutParams(new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        splashFallback.setVisibility(View.GONE);
+        Bitmap fb = UiHelper.loadAssetBitmap(this, "images/logo_light.png");
+        if (fb != null) splashFallback.setImageBitmap(fb);
+        splashOverlay.addView(splashFallback);
+
+        rootFrame.addView(splashOverlay, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        applySplashSystemBars();
+        if (splashGifView != null) {
+            main.postDelayed(splashTick, 16);
+        } else {
+            showSplashFallback();
+            onSplashVideoEnded();
+        }
+        // Safety net: a stalled frame loop must never trap the user on the splash.
+        main.postDelayed(splashSafety, 5000);
+    }
+
+    private void showSplashFallback() {
+        if (splashFallback != null) splashFallback.setVisibility(View.VISIBLE);
+    }
+
+    private void onSplashVideoEnded() {
+        splashAnimEnded = true;
+        long elapsed = android.os.SystemClock.elapsedRealtime() - splashStartMs;
+        long minShowMs = 2900;
+        if (elapsed >= minShowMs) {
+            finishSplash();
+        } else {
+            main.postDelayed(this::finishSplash, minShowMs - elapsed);
+        }
+    }
+
+    private void runSplashTick() {
+        if (splashDone || splashGifView == null) return;
+        if (splashGifView.elapsedMs() >= splashDurationMs) {
+            onSplashVideoEnded();
+            return;
+        }
+        splashGifView.invalidate();
+        main.postDelayed(splashTick, 16);
+    }
+
+    private void stopSplashVideo() {
+        main.removeCallbacks(splashTick);
+    }
+
+    private static class GifSplashView extends View {
+        private final Movie movie;
+        private long startMs = 0;
+
+        GifSplashView(Context context, Movie movie) {
+            super(context);
+            this.movie = movie;
+        }
+
+        long elapsedMs() {
+            return startMs == 0 ? 0 : android.os.SystemClock.uptimeMillis() - startMs;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (movie == null || movie.width() <= 0 || movie.height() <= 0) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (startMs == 0) startMs = now;
+            long elapsed = now - startMs;
+            int dur = movie.duration();
+            int time = dur > 0 ? (int) Math.min(elapsed, dur - 1) : (int) elapsed;
+            if (time < 0) time = 0;
+            int vw = movie.width(), vh = movie.height();
+            float scale = Math.min((float) getWidth() / vw, (float) getHeight() / vh) * 0.80f;
+            float dx = (getWidth() - vw * scale) / 2f;
+            float dy = (getHeight() - vh * scale) / 2f;
+            canvas.save();
+            canvas.translate(dx, dy);
+            canvas.scale(scale, scale);
+            movie.setTime(time);
+            movie.draw(canvas, 0, 0);
+            canvas.restore();
+        }
+    }
+
+    private void runAfterSplash(Runnable r) {
+        if (splashDone && activityResumed) r.run();
+        else afterSplash = r;
+    }
+
+    private void finishSplash() {
+        if (splashDone) return;
+        splashDone = true;
+        main.removeCallbacks(splashSafety);
+        if (isFinishing() || isDestroyed()) { afterSplash = null; return; }
+        if (tm != null) tm.applySystemBars(this);
+        if (splashOverlay != null) {
+            splashOverlay.animate().alpha(0f).setDuration(250)
+                .withEndAction(() -> {
+                    splashOverlay.setVisibility(View.GONE);
+                    stopSplashVideo();
+                }).start();
+        } else {
+            stopSplashVideo();
+        }
+        Runnable r = afterSplash;
+        afterSplash = null;
+        if (r != null && activityResumed) r.run();
+        else if (r != null) afterSplash = r;
+    }
+
+    private void applySplashSystemBars() {
+        android.view.Window w = getWindow();
+        if (w == null) return;
+        int barColor = splashDark && tm != null ? tm.bg2 : Color.WHITE;
+        w.setStatusBarColor(barColor);
+        w.setNavigationBarColor(barColor);
+        View decor = w.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        if (splashDark) {
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        } else {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        }
+        decor.setSystemUiVisibility(flags);
     }
 
     private void paintChrome() {
@@ -490,15 +697,32 @@ public class MainActivity extends Activity implements AppHost {
         navBar.setBackgroundColor(tm.surface);
         navBar.setElevation(tm.isDark ? 0 : UiHelper.dp(this, 2));
         navBar.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 8), UiHelper.dp(this, 6), UiHelper.dp(this, 8));
-        String[][] defs = new String[][] {
+        boolean mergeOn = state != null && state.mergeEnabled;
+        String[][] allDefs = new String[][] {
             { "house", "আজ" },
             { "book-open", "সিলেবাস" },
+            { "book-open", "ক্লাস" },
             { "stopwatch", "পড়া শুরু" },
             { "user", "আমি" }
         };
+        int[] allIdx = {0, 1, 2, 3, 4};
+        String[][] defs;
+        int[] tabIdx;
+        if (mergeOn) {
+            defs = allDefs; tabIdx = allIdx;
+        } else {
+            // Merged system OFF: pure Study Master — original 4 tabs only.
+            defs = new String[][] {
+                { "house", "আজ" },
+                { "book-open", "সিলেবাস" },
+                { "stopwatch", "পড়া শুরু" },
+                { "user", "আমি" }
+            };
+            tabIdx = new int[]{0, 1, 3, 4};
+        }
         for (int i = 0; i < defs.length; i++) {
-            final int idx = i;
-            boolean on = i == currentTab;
+            final int idx = tabIdx[i];
+            boolean on = idx == currentTab;
             LinearLayout item = UiHelper.vBox(this);
             item.setGravity(Gravity.CENTER);
             TextView iconTv = Icons.view(this, defs[i][0], 19f, on ? tm.navActive : tm.txt3);
@@ -536,7 +760,10 @@ public class MainActivity extends Activity implements AppHost {
             float dx = ev.getX() - downX;
             float dy = ev.getY() - downY;
             if (Math.abs(dx) > UiHelper.dp(this, 85) && Math.abs(dx) > Math.abs(dy) * 1.8f) {
-                int next = Math.max(0, Math.min(3, currentTab + (dx < 0 ? 1 : -1)));
+                int next = Math.max(0, Math.min(4, currentTab + (dx < 0 ? 1 : -1)));
+                if (next == 2 && (state == null || !state.mergeEnabled)) {
+                    next = Math.max(0, Math.min(4, next + (dx < 0 ? 1 : -1)));
+                }
                 if (next != currentTab) goTab(next);
             }
         }
@@ -903,6 +1130,7 @@ public class MainActivity extends Activity implements AppHost {
         syllabusTab.applyChromeTheme();
         timerTab.render();
         profileTab.render();
+        if (classesTab != null) classesTab.render();
     }
 
     @Override
@@ -938,30 +1166,66 @@ public class MainActivity extends Activity implements AppHost {
 
     @Override public void celebrate() { confettiView.burst(); }
 
+    private void resetScrolls(View v) {
+        if (v == null) return;
+        if (v instanceof android.widget.ScrollView) {
+            final android.widget.ScrollView sv = (android.widget.ScrollView) v;
+            sv.scrollTo(0, 0);
+            sv.post(() -> {
+                sv.scrollTo(0, 0);
+                sv.clearFocus();
+            });
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup vg = (android.view.ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                resetScrolls(vg.getChildAt(i));
+            }
+        }
+    }
+
+    private View tabViewFor(int idx) {
+        switch (idx) {
+            case 0: return dashboardTab != null ? dashboardTab.view() : null;
+            case 1: return syllabusTab != null ? syllabusTab.view() : null;
+            case 2: return classesTab != null ? classesTab.view() : null;
+            case 3: return timerTab != null ? timerTab.view() : null;
+            case 4: return profileTab != null ? profileTab.view() : null;
+            default: return null;
+        }
+    }
+
     @Override
     public void goTab(int idx) {
+        if (idx == 2 && (state == null || !state.mergeEnabled)) { paintNav(); return; }
         if (idx == currentTab && tabHost != null && dashboardTab != null) {
-            // Re-tapping the active tab returns to that tab's home screen.
+            // Re-tapping the active tab returns to that tab's home screen at the top.
             dashboardTab.view().setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
             syllabusTab.view().setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-            timerTab.view().setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
-            profileTab.view().setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+            if (classesTab != null) classesTab.view().setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+            timerTab.view().setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+            profileTab.view().setVisibility(idx == 4 ? View.VISIBLE : View.GONE);
             dashboardTab.resetToHome();
             syllabusTab.resetToList();
+            if (classesTab != null) classesTab.resetToClasses();
             timerTab.resetRoom();
             profileTab.resetToProfile();
+            resetScrolls(tabViewFor(idx));
             paintNav();
             return;
         }
         currentTab = idx;
         dashboardTab.view().setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         syllabusTab.view().setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-        timerTab.view().setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
-        profileTab.view().setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        if (classesTab != null) classesTab.view().setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        timerTab.view().setVisibility(idx == 3 ? View.VISIBLE : View.GONE);
+        profileTab.view().setVisibility(idx == 4 ? View.VISIBLE : View.GONE);
         if (idx == 0) dashboardTab.render();
         if (idx == 1) syllabusTab.renderList();
-        if (idx == 2) timerTab.onTabShown();
-        if (idx == 3) profileTab.render();
+        if (idx == 2 && classesTab != null) classesTab.onTabShown();
+        if (idx == 3) timerTab.onTabShown();
+        if (idx == 4) profileTab.render();
+        resetScrolls(tabViewFor(idx));
         if (tabHost != null) {
             tabHost.setAlpha(0.55f);
             tabHost.animate().alpha(1f).setDuration(200).start();
@@ -978,10 +1242,11 @@ public class MainActivity extends Activity implements AppHost {
             case "attendance": goTab(0); dashboardTab.openAttendance(); break;
             case "revision": goTab(1); syllabusTab.openRevision(); break;
             case "hardnotes": goTab(1); syllabusTab.openHardNotes(); break;
-            case "room": goTab(2); timerTab.openRoom(); break;
-            case "report": goTab(3); profileTab.openReport(); break;
-            case "settings": goTab(3); profileTab.openSettings(); break;
-            case "support": goTab(3); profileTab.openSupport(); break;
+            case "room": goTab(3); timerTab.openRoom(); break;
+            case "classes": goTab(2); break;
+            case "report": goTab(4); profileTab.openReport(); break;
+            case "settings": goTab(4); profileTab.openSettings(); break;
+            case "support": goTab(4); profileTab.openSupport(); break;
             default: break;
         }
     }
@@ -1002,13 +1267,39 @@ public class MainActivity extends Activity implements AppHost {
         if (chapterId != null && !chapterId.isEmpty()) state.focusChapterId = chapterId;
         save(false);
         timerTab.prepareStudy(chapterId, Math.max(1, minutes));
-        goTab(2);
+        goTab(3);
     }
 
     @Override
     public void jumpToChapter(String chapterId) {
         goTab(1);
         syllabusTab.jumpTo(chapterId);
+    }
+
+    @Override
+    public void openChapterVideos(String chapterId) {
+        if (state == null || !state.mergeEnabled) return;
+        if (classesTab != null) classesTab.openChapter(chapterId);
+        goTab(2);
+    }
+
+    @Override
+    public void setMergeClassesEnabled(boolean enabled) {
+        if (state == null) return;
+        state.mergeEnabled = enabled;
+        save(true);
+        paintNav();
+        if (syllabusTab != null) syllabusTab.renderList();
+        if (enabled && classesTab != null) classesTab.onTabShown();
+        if (!enabled && currentTab == 2) goTab(0);
+        toast(enabled ? "ভিডিও ক্লাস ফিচার চালু হয়েছে" : "ভিডিও ক্লাস ফিচার বন্ধ — সাধারণ Study Master মোড", "ok");
+    }
+
+    @Override
+    public void openAddVideoForChapter(String chapterId) {
+        if (state == null || !state.mergeEnabled) return;
+        if (classesTab != null) classesTab.openAddForChapter(chapterId);
+        goTab(2);
     }
 
     @Override
@@ -1053,10 +1344,6 @@ public class MainActivity extends Activity implements AppHost {
         if (navBar != null) navBar.setVisibility(View.VISIBLE);
         View navDiv = rootFrame != null ? rootFrame.findViewWithTag("navDiv") : null;
         if (navDiv != null) navDiv.setVisibility(View.VISIBLE);
-        if (splashView != null && splashView.getVisibility() == View.VISIBLE) {
-            splashView.animate().alpha(0f).setDuration(250)
-                .withEndAction(() -> splashView.setVisibility(View.GONE)).start();
-        }
     }
 
     private void registerTimerReceiver() {
@@ -1327,9 +1614,82 @@ public class MainActivity extends Activity implements AppHost {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == ClassesTab.REQ_PLAYER) {
+            if (res == RESULT_OK && data != null) {
+                long delta = data.getLongExtra("watched_delta", 0);
+                if (delta > 0) {
+                    state.addStudySeconds(SyllabusData.todayStr(), delta);
+                    state.markActivity();
+                    save(false);
+                    refreshStatsOnly();
+                    if (dashboardTab != null) dashboardTab.render();
+                }
+                String chId = data.getStringExtra("chapter_id");
+                if (data.getBooleanExtra("completed", false) && chId != null && !chId.isEmpty()) {
+                    try {
+                        AppState.ChapterProgress pr = state.prog(chId);
+                        if (pr != null && !pr.getStep("theory")) {
+                            pr.setStep("theory", true);
+                            save(false);
+                            refreshStatsOnly();
+                            if (syllabusTab != null) syllabusTab.renderList();
+                        }
+                    } catch (Exception ignored) {}
+                }
+                String progFor = data.getStringExtra("open_progress_for");
+                if (classesTab != null) {
+                    if (progFor != null) { classesTab.openProgressFor(progFor); goTab(2); }
+                    else classesTab.render();
+                }
+            } else if (classesTab != null) {
+                classesTab.render();
+            }
+            return;
+        }
         if (res != RESULT_OK || data == null || data.getData() == null) return;
+        if (req == ProfileTab.REQ_SUPPORT_IMAGE) {
+            if (profileTab != null) profileTab.onSupportImageResult(data);
+            return;
+        }
+        if (req == ClassesTab.REQ_CLASSES_EXPORT) {
+            try {
+                java.io.OutputStream os = getContentResolver().openOutputStream(data.getData());
+                if (os != null && classesTab != null) {
+                    os.write(classesTab.exportClassesJson().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    os.close();
+                }
+                toast("ক্লাস ব্যাকআপ এক্সপোর্ট হয়েছে", "ok");
+            } catch (Exception e) { toast("এক্সপোর্ট ব্যর্থ হয়েছে", "warn"); }
+            return;
+        }
+        if (req == ClassesTab.REQ_CLASSES_IMPORT) {
+            try {
+                java.io.InputStream is = getContentResolver().openInputStream(data.getData());
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096]; int r;
+                while (is != null && (r = is.read(buf)) != -1) bos.write(buf, 0, r);
+                String raw = new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                if (classesTab != null && classesTab.importClassesJson(raw)) {
+                    toast("ক্লাস ব্যাকআপ ইমপোর্ট হয়েছে", "ok");
+                } else {
+                    toast("ভুল ফরম্যাটের ক্লাস ব্যাকআপ ফাইল", "warn");
+                }
+            } catch (Exception e) { toast("ইমপোর্ট ব্যর্থ হয়েছে", "warn"); }
+            return;
+        }
         Uri uri = data.getData();
 
+        if (req == 4715) {
+            try {
+                byte[] pdf = modals != null ? modals.takePendingIdPdf() : null;
+                if (pdf != null && data.getData() != null) {
+                    java.io.OutputStream os = getContentResolver().openOutputStream(data.getData());
+                    if (os != null) { os.write(pdf); os.close(); }
+                    toast("আইডি কার্ড PDF ডাউনলোড হয়েছে", "ok");
+                }
+            } catch (Exception e) { toast("PDF সেভ ব্যর্থ হয়েছে", "warn"); }
+            return;
+        }
         if (req == REQ_IMPORT_JSON) {
             try (InputStream is = getContentResolver().openInputStream(uri);
                  ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
@@ -1371,6 +1731,7 @@ public class MainActivity extends Activity implements AppHost {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         // Sync theme if changed from RoutineActivity
         String storedTheme = storage.getTheme();
         if (!storedTheme.equals(state.theme)) {
@@ -1383,11 +1744,18 @@ public class MainActivity extends Activity implements AppHost {
         if (remoteConfig != null && firebase != null && firebase.isOnline()) {
             checkRemoteConfigNow();
         }
+        if (!splashDone) applySplashSystemBars();
+        if (splashDone && afterSplash != null) {
+            Runnable r = afterSplash;
+            afterSplash = null;
+            r.run();
+        }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        activityResumed = false;
         syllabusTab.flushPendingNote();
         if (pendingCloudPush != null) {
             main.removeCallbacks(pendingCloudPush);
@@ -1403,6 +1771,8 @@ public class MainActivity extends Activity implements AppHost {
             try { unregisterReceiver(timerReceiver); } catch (Exception ignored) {}
             timerReceiverRegistered = false;
         }
+        stopSplashVideo();
+        main.removeCallbacks(splashSafety);
         timerTab.onDestroy();
         if (autoSyncRunnable != null) main.removeCallbacks(autoSyncRunnable);
         if (liveRemotePollRunnable != null) main.removeCallbacks(liveRemotePollRunnable);
@@ -1411,6 +1781,7 @@ public class MainActivity extends Activity implements AppHost {
     private long lastBackMs = 0L;
     @Override
     public void onBackPressed() {
+        if (!splashDone) { finishSplash(); return; }
         if (maintenanceOverlay != null && maintenanceOverlay.getVisibility() == View.VISIBLE) {
             // Block navigating behind maintenance mode!
             return;
@@ -1418,6 +1789,7 @@ public class MainActivity extends Activity implements AppHost {
         if (dashboardTab != null && dashboardTab.handleBack()) return;
         if (syllabusTab != null && syllabusTab.handleBack()) return;
         if (timerTab != null && timerTab.handleBack()) return;
+        if (classesTab != null && state != null && state.mergeEnabled && classesTab.handleBack()) return;
         if (profileTab != null && profileTab.handleBack()) return;
         if (currentTab != 0) {
             goTab(0);

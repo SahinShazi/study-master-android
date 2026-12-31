@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/dark_bg2</item>
-        <item name="android:statusBarColor">@color/dark_bg2</item>
-        <item name="android:navigationBarColor">@color/dark_bg2</item>
+        <item name="android:windowBackground">@color/splash_white</item>
+        <item name="android:statusBarColor">@color/splash_white</item>
+        <item name="android:navigationBarColor">@color/splash_white</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:colorAccent">@color/dark_brand</item>
+    </style>
+    <style name="SheetAnimation" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/sheet_exit</item>
     </style>
 </resources>

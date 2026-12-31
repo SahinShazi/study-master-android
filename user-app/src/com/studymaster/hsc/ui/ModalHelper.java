@@ -1,13 +1,25 @@
 package com.studymaster.hsc.ui;
 
 import android.app.DatePickerDialog;
+import android.app.Activity;
 import android.app.Dialog;
+import java.io.ByteArrayOutputStream;
+import android.graphics.pdf.PdfDocument;
+import android.graphics.Shader;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Path;
+import android.graphics.Paint;
+import android.graphics.LinearGradient;
+import android.graphics.Canvas;
+import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -52,6 +64,8 @@ public class ModalHelper {
     private final ResetCallback resetCb;
 
     private String pendingRegPhotoBase64 = "";
+    private byte[] pendingIdPdf = null;
+    public byte[] takePendingIdPdf() { byte[] b = pendingIdPdf; pendingIdPdf = null; return b; }
     private ImageView activeRegPhotoPreview;
     private TextView activeRegPhotoStatus;
 
@@ -157,141 +171,147 @@ public class ModalHelper {
         }
     }
 
+    private void loadRectPhotoInto(ImageView iv, String photoUrl) {
+        Bitmap fallback = UiHelper.loadAssetBitmap(ctx, "images/default-avatar.png");
+        if (fallback != null) iv.setImageBitmap(fallback);
+        if (photoUrl == null || photoUrl.isEmpty()) return;
+        if (photoUrl.startsWith("data:")) {
+            Bitmap b = UiHelper.decodeBase64Bitmap(photoUrl);
+            if (b != null) iv.setImageBitmap(b);
+        } else if (photoUrl.startsWith("http")) {
+            new Thread(() -> {
+                Bitmap b = UiHelper.downloadBitmap(photoUrl);
+                if (b != null) iv.post(() -> iv.setImageBitmap(b));
+            }).start();
+        }
+    }
+
     // ---------- 1. PROFILE MODAL (Exact index1.html Student Digital ID Card) ----------
     public void showProfile() {
-        ThemeManager tm = host.theme();
-        UserProfile p = host.profile();
-        AppState s = host.state();
-        boolean loggedIn = host.firebase().isLoggedIn();
+        final ThemeManager tm = host.theme();
+        final UserProfile p = host.profile();
+        final AppState s = host.state();
+        final boolean loggedIn = host.firebase().isLoggedIn();
 
-        Dialog d = makeDialog();
+        final Dialog d = makeDialog();
+        if (d.getWindow() != null) d.getWindow().setGravity(Gravity.BOTTOM);
 
         LinearLayout outer = UiHelper.vBox(ctx);
-        int m = UiHelper.dp(ctx, 16);
-        outer.setPadding(m, m, m, m);
+        GradientDrawable sheetBg = new GradientDrawable();
+        sheetBg.setColor(tm.surface);
+        float topR = UiHelper.dp(ctx, 28);
+        sheetBg.setCornerRadii(new float[]{topR, topR, topR, topR, 0, 0, 0, 0});
+        outer.setBackground(sheetBg);
+        outer.setPadding(UiHelper.dp(ctx, 20), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 20), UiHelper.dp(ctx, 20));
 
+        // sheet header: title + round close
+        LinearLayout head = UiHelper.hBox(ctx);
+        head.addView(UiHelper.text(ctx, "স্টুডেন্ট আইডি", 20, tm.txt, Fonts.bold(ctx)),
+                UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView closeBtn = Icons.view(ctx, "xmark", 13, tm.txt2);
+        closeBtn.setBackground(tm.round(tm.surface2, UiHelper.dp(ctx, 19)));
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setOnClickListener(v -> d.dismiss());
+        head.addView(closeBtn, UiHelper.lp(UiHelper.dp(ctx, 38), UiHelper.dp(ctx, 38)));
+        outer.addView(head);
+        outer.addView(UiHelper.spacer(ctx, 14));
+
+        // ---- ID card ----
         FrameLayout cardFrame = new FrameLayout(ctx);
-        cardFrame.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 20)));
+        cardFrame.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 18)));
         cardFrame.setClipToOutline(true);
-
         LinearLayout cardInner = UiHelper.vBox(ctx);
         cardFrame.addView(cardInner, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
 
-        // Top Gradient Banner (mockup indigo hero gradient)
-        LinearLayout banner = UiHelper.vBox(ctx);
-        banner.setGravity(Gravity.CENTER_HORIZONTAL);
-        banner.setBackground(new android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-            new int[] { tm.heroStart, tm.heroMid, tm.heroEnd }
-        ));
-        banner.setPadding(UiHelper.dp(ctx, 20), UiHelper.dp(ctx, 24), UiHelper.dp(ctx, 20), UiHelper.dp(ctx, 42));
-
-        TextView cardSub = UiHelper.text(ctx, "STUDENT DIGITAL ID CARD", 10.5f, Color.argb(230, 255, 255, 255), Fonts.numBold(ctx));
-        cardSub.setLetterSpacing(0.12f);
-        cardSub.setGravity(Gravity.CENTER);
-        banner.addView(cardSub, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        banner.addView(UiHelper.spacer(ctx, 2));
-
-        TextView cardTitle = UiHelper.text(ctx, "Study Master", 18.5f, Color.WHITE, Fonts.numExtra(ctx));
-        cardTitle.setGravity(Gravity.CENTER);
-        banner.addView(cardTitle, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout banner = UiHelper.hBox(ctx);
+        GradientDrawable bgGrad = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{tm.heroStart, tm.heroEnd});
+        banner.setBackground(bgGrad);
+        banner.setPadding(UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 13), UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 13));
+        banner.addView(UiHelper.text(ctx, "Study Master", 16.5f, Color.WHITE, Fonts.numExtra(ctx)),
+                UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView bannerSub = UiHelper.text(ctx, "স্টুডেন্ট কার্ড", 12, Color.argb(220, 255, 255, 255), Fonts.bold(ctx));
+        banner.addView(bannerSub);
         cardInner.addView(banner);
 
-        // Floating Circular Close button on Banner top-right
-        TextView closeBtn = Icons.view(ctx, "xmark", 13.5f, Color.WHITE);
-        closeBtn.setBackground(tm.circle(Color.argb(80, 0, 0, 0), 0, 0));
-        closeBtn.setOnClickListener(v -> d.dismiss());
-        FrameLayout.LayoutParams xlp = new FrameLayout.LayoutParams(
-            UiHelper.dp(ctx, 32), UiHelper.dp(ctx, 32), Gravity.TOP | Gravity.END);
-        xlp.topMargin = UiHelper.dp(ctx, 13);
-        xlp.rightMargin = UiHelper.dp(ctx, 13);
-        cardFrame.addView(closeBtn, xlp);
-
-        // Body overlapping banner by -38dp
         LinearLayout body = UiHelper.vBox(ctx);
-        body.setGravity(Gravity.CENTER_HORIZONTAL);
-        body.setPadding(UiHelper.dp(ctx, 20), 0, UiHelper.dp(ctx, 20), UiHelper.dp(ctx, 22));
-        LinearLayout.LayoutParams blp = UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = -UiHelper.dp(ctx, 38);
-        cardInner.addView(body, blp);
+        body.setPadding(UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 18));
+        cardInner.addView(body);
 
-        // Avatar with 3dp surface border + camera badge (camera always on top!)
-        int avSize = UiHelper.dp(ctx, 84);
-        FrameLayout avWrap = new FrameLayout(ctx);
-        avWrap.setClipChildren(false);
-        avWrap.setClipToPadding(false);
+        LinearLayout topRow = UiHelper.hBox(ctx);
+        FrameLayout photoBox = new FrameLayout(ctx);
+        photoBox.setBackground(tm.round(tm.surface2, UiHelper.dp(ctx, 14)));
+        photoBox.setClipToOutline(true);
+        final int prad = UiHelper.dp(ctx, 14);
+        photoBox.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), prad);
+            }
+        });
+        LinearLayout.LayoutParams photoLp = UiHelper.lp(UiHelper.dp(ctx, 94), UiHelper.dp(ctx, 116));
+        photoLp.setMargins(0, 0, UiHelper.dp(ctx, 15), 0);
+        photoBox.setLayoutParams(photoLp);
+        ImageView photoIv = new ImageView(ctx);
+        photoIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photoIv.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        photoBox.addView(photoIv);
+        loadRectPhotoInto(photoIv, p.photoUrl);
+        photoBox.setClickable(true);
+        photoBox.setOnClickListener(v -> { d.dismiss(); photoCb.onPickPhoto(1); });
+        topRow.addView(photoBox);
 
-        FrameLayout avRing = new FrameLayout(ctx);
-        avRing.setBackground(tm.circle(tm.surface, tm.surface, 0));
-        avRing.setElevation(UiHelper.dp(ctx, 4));
-        int innerAv = UiHelper.dp(ctx, 78);
-        ImageView av = new ImageView(ctx);
-        av.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        loadAvatarInto(av, p.photoUrl, 78);
-        avRing.addView(av, new FrameLayout.LayoutParams(innerAv, innerAv, Gravity.CENTER));
-        avWrap.addView(avRing, new FrameLayout.LayoutParams(avSize, avSize, Gravity.CENTER));
-
-        TextView cam = Icons.view(ctx, "camera", 11.5f, Color.WHITE);
-        cam.setBackground(tm.circle(tm.brand, tm.surface, UiHelper.dp(ctx, 2)));
-        cam.setElevation(UiHelper.dp(ctx, 10));
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
-            UiHelper.dp(ctx, 28), UiHelper.dp(ctx, 28), Gravity.BOTTOM | Gravity.END);
-        avWrap.addView(cam, cp);
-        avWrap.setOnClickListener(v -> { d.dismiss(); photoCb.onPickPhoto(1); });
-        body.setClipChildren(false);
-        cardInner.setClipChildren(false);
-        body.addView(avWrap, UiHelper.lp(avSize, avSize));
-        body.addView(UiHelper.spacer(ctx, 10));
-
-        TextView nameTv = UiHelper.text(ctx, p.fullName == null || p.fullName.isEmpty() ? "গেস্ট শিক্ষার্থী" : p.fullName,
-            19, tm.txt, Fonts.bold(ctx));
-        nameTv.setGravity(Gravity.CENTER);
-        body.addView(nameTv, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        body.addView(UiHelper.spacer(ctx, 2));
-
+        LinearLayout infoCol = UiHelper.vBox(ctx);
+        infoCol.setLayoutParams(UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        String displayName = (p.fullName == null || p.fullName.isEmpty()) ? "গেস্ট শিক্ষার্থী" : p.fullName;
+        TextView nameTv = UiHelper.text(ctx, displayName.toUpperCase(Locale.US), 20, tm.txt, Fonts.bold(ctx));
+        nameTv.setMaxLines(1);
+        nameTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        infoCol.addView(nameTv);
+        infoCol.addView(UiHelper.spacer(ctx, 3));
         TextView colTv = UiHelper.text(ctx, p.college == null || p.college.isEmpty() ? "শিক্ষা প্রতিষ্ঠানের নাম নেই" : p.college,
-            12.5f, tm.txt2, Fonts.reg(ctx));
-        colTv.setGravity(Gravity.CENTER);
-        body.addView(colTv, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        body.addView(UiHelper.spacer(ctx, 6));
+                12.5f, tm.txt2, Fonts.reg(ctx));
+        colTv.setMaxLines(2);
+        infoCol.addView(colTv);
+        infoCol.addView(UiHelper.spacer(ctx, 7));
 
-        // Academic class/group badge chip (tap to open wizard)
         com.studymaster.hsc.data.AcademicProfile ap = s.academic;
         String clsLbl = com.studymaster.hsc.data.CurriculumRepository.getClassBnName(ap != null ? ap.classLevel : "hsc");
         if (ap != null && com.studymaster.hsc.data.CurriculumRepository.classHasGroups(ap.classLevel)) {
             clsLbl += " • " + com.studymaster.hsc.data.CurriculumRepository.getGroupLabel(ap.group);
         }
-        LinearLayout acadPill = UiHelper.hBox(ctx);
-        acadPill.setGravity(Gravity.CENTER);
-        acadPill.setBackground(tm.roundBorder(tm.brandSoft, ThemeManager.withAlpha(tm.brand, 120), UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 99)));
-        acadPill.setPadding(UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 4), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 4));
-        acadPill.addView(Icons.view(ctx, "graduation-cap", 11, tm.brand));
-        acadPill.addView(UiHelper.hSpacer(ctx, 5));
-        acadPill.addView(UiHelper.text(ctx, clsLbl, 11, tm.brand, Fonts.bold(ctx)));
-        acadPill.setOnClickListener(v -> { d.dismiss(); host.openOnboardingWizard(); });
-        body.addView(acadPill, UiHelper.lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        body.addView(UiHelper.spacer(ctx, 13));
+        TextView classTv = UiHelper.text(ctx, clsLbl, 13.5f, tm.brand, Fonts.bold(ctx));
+        classTv.setClickable(true);
+        final String finalClsLbl = clsLbl;
+        classTv.setOnClickListener(v -> { d.dismiss(); host.openOnboardingWizard(); });
+        infoCol.addView(classTv);
+        topRow.addView(infoCol);
+        body.addView(topRow);
 
-        // 2x2 Info Box
-        LinearLayout det = UiHelper.vBox(ctx);
-        det.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 12)));
-        det.setPadding(UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 12));
-        det.addView(kvRow("রোল নম্বর", emptyDash(p.roll), tm.txt, "রেজিস্ট্রেশন (যদি থাকে)", emptyDash(p.reg), tm.txt));
-        det.addView(UiHelper.spacer(ctx, 10));
-        det.addView(kvRow("ব্যাচ / লক্ষ্য", emptyDash(p.batch), tm.txt,
-            "স্টোরেজ ইঞ্জিন", loggedIn ? emptyDash(host.firebase().getCurrentEmail()) : "মোবাইল ডিস্ক স্টোরেজ", tm.brand));
-        body.addView(det, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        body.addView(UiHelper.spacer(ctx, 15));
+        View div = UiHelper.divider(ctx, tm.line);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(ctx, 1));
+        divLp.setMargins(0, UiHelper.dp(ctx, 16), 0, UiHelper.dp(ctx, 14));
+        div.setLayoutParams(divLp);
+        body.addView(div);
 
-        // Real-time live stats strip (brandSoft bg + 1dp brand border + vertical dividers!)
+        String emailVal = loggedIn ? emptyDash(host.firebase().getCurrentEmail()) : emptyDash(p.email);
+        body.addView(kvRow("রোল", emptyDash(p.roll), tm.txt, "রেজিস্ট্রেশন", emptyDash(p.reg), tm.txt));
+        body.addView(UiHelper.spacer(ctx, 12));
+        body.addView(kvRow("ব্যাচ", emptyDash(p.batch), tm.txt, "ইমেইল", emailVal, tm.txt));
+        outer.addView(cardFrame);
+
+        // live stats strip
         int done = 0, steps = 0;
-        for (SyllabusData.Subject sub : host.activeSyllabus()) {
-            for (SyllabusData.Chapter c : sub.chapters) {
-                AppState.ChapterProgress pr = s.progress.get(c.id);
-                if (pr != null) {
-                    if (pr.isDone()) done++;
-                    steps += pr.stepsDone();
+        if (host.activeSyllabus() != null) {
+            for (SyllabusData.Subject sub : host.activeSyllabus()) {
+                for (SyllabusData.Chapter c : sub.chapters) {
+                    AppState.ChapterProgress pr = s.progress.get(c.id);
+                    if (pr != null) {
+                        if (pr.isDone()) done++;
+                        steps += pr.stepsDone();
+                    }
                 }
             }
         }
@@ -299,53 +319,261 @@ public class ModalHelper {
         double hrs = s.totalStudySeconds() / 3600.0;
 
         LinearLayout stats = UiHelper.hBox(ctx);
-        stats.setBackground(tm.roundBorder(tm.brandSoft, tm.brand, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 12)));
-        stats.setPadding(UiHelper.dp(ctx, 8), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 8), UiHelper.dp(ctx, 12));
+        stats.setBackground(tm.round(tm.surface2, UiHelper.dp(ctx, 16)));
+        stats.setPadding(UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 14));
+        stats.addView(statChip("অধ্যায় শেষ", SyllabusData.bn(done), tm.brand), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        stats.addView(statChip("পড়ার ঘণ্টা", SyllabusData.bn(String.format(Locale.US, "%.1f", hrs)), tm.brand), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        stats.addView(statChip("অগ্রগতি", SyllabusData.bn(pct) + "%", tm.brand), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statsLp.setMargins(0, UiHelper.dp(ctx, 14), 0, 0);
+        stats.setLayoutParams(statsLp);
+        outer.addView(stats);
 
-        stats.addView(statChip("অধ্যায় শেষ", SyllabusData.bn(done), tm.brand), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        stats.addView(vDivider(tm.line), vDividerLp());
-        stats.addView(statChip("পড়ার সময়", SyllabusData.bn(String.format(Locale.US, "%.1f", hrs)) + "h", tm.accent), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        stats.addView(vDivider(tm.line), vDividerLp());
-        stats.addView(statChip("অগ্রগতি", SyllabusData.bn(pct) + "%", tm.amber), UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        body.addView(stats, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        body.addView(UiHelper.spacer(ctx, 15));
+        // PDF download (indigo CTA, like the reference)
+        LinearLayout pdfBtn = UiHelper.hBox(ctx);
+        pdfBtn.setGravity(Gravity.CENTER);
+        GradientDrawable pdfBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{tm.heroStart, tm.heroEnd});
+        pdfBg.setCornerRadius(UiHelper.dp(ctx, 16));
+        pdfBtn.setBackground(pdfBg);
+        pdfBtn.setPadding(UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16));
+        pdfBtn.addView(UiHelper.text(ctx, "আইডি কার্ড ডাউনলোড করুন (PDF)", 15, Color.WHITE, Fonts.bold(ctx)));
+        LinearLayout.LayoutParams pdfLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pdfLp.setMargins(0, UiHelper.dp(ctx, 14), 0, 0);
+        pdfBtn.setLayoutParams(pdfLp);
+        pdfBtn.setClickable(true);
+        pdfBtn.setOnClickListener(v -> { UiHelper.buzz(ctx, 8); downloadIdCardPdf(d); });
+        outer.addView(pdfBtn);
 
-        // Action Buttons Row
+        // edit / logout row
         LinearLayout btns = UiHelper.hBox(ctx);
-        LinearLayout editBtn = UiHelper.hBox(ctx);
+        LinearLayout.LayoutParams btnsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnsLp.setMargins(0, UiHelper.dp(ctx, 12), 0, 0);
+        btns.setLayoutParams(btnsLp);
+        TextView editBtn = UiHelper.text(ctx, "তথ্য এডিট", 14, tm.txt, Fonts.bold(ctx));
         editBtn.setGravity(Gravity.CENTER);
-        editBtn.setBackground(tm.roundBorder(tm.surface2, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 11)));
-        editBtn.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 11));
-        editBtn.addView(Icons.view(ctx, "user-pen", 12.5f, tm.txt));
-        editBtn.addView(UiHelper.hSpacer(ctx, 7));
-        editBtn.addView(UiHelper.text(ctx, "তথ্য এডিট", 13, tm.txt, Fonts.bold(ctx)));
+        editBtn.setBackground(tm.roundBorder(tm.surface, tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 14)));
+        editBtn.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 14));
+        editBtn.setClickable(true);
         editBtn.setOnClickListener(v -> { d.dismiss(); showEditProfile(); });
-        btns.addView(editBtn, UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        btns.addView(UiHelper.hSpacer(ctx, 10));
-
-        LinearLayout authBtn = UiHelper.hBox(ctx);
+        LinearLayout.LayoutParams eLp = UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        eLp.setMargins(0, 0, UiHelper.dp(ctx, 6), 0);
+        editBtn.setLayoutParams(eLp);
+        btns.addView(editBtn);
+        TextView authBtn = UiHelper.text(ctx, loggedIn ? "লগআউট" : "লগইন", 14, loggedIn ? tm.rose : tm.txt, Fonts.bold(ctx));
         authBtn.setGravity(Gravity.CENTER);
-        authBtn.setBackground(loggedIn
-            ? tm.round(tm.rose, UiHelper.dp(ctx, 11))
-            : tm.gradientBtn(tm.brand, tm.brand2, UiHelper.dp(ctx, 11)));
-        authBtn.setPadding(UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 11));
-        authBtn.addView(Icons.view(ctx, loggedIn ? "arrow-right-from-bracket" : "user", 12.5f, Color.WHITE));
-        authBtn.addView(UiHelper.hSpacer(ctx, 7));
-        authBtn.addView(UiHelper.text(ctx, loggedIn ? "লগআউট" : "লগইন", 13, Color.WHITE, Fonts.bold(ctx)));
+        authBtn.setBackground(tm.roundBorder(tm.surface, loggedIn ? tm.rose : tm.line, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 14)));
+        authBtn.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 14));
+        authBtn.setClickable(true);
         authBtn.setOnClickListener(v -> {
             d.dismiss();
             if (loggedIn) host.handleLogout();
             else showAuth();
         });
-        btns.addView(authBtn, UiHelper.lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        body.addView(btns, UiHelper.lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams aLp = UiHelper.lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        aLp.setMargins(UiHelper.dp(ctx, 6), 0, 0, 0);
+        authBtn.setLayoutParams(aLp);
+        btns.addView(authBtn);
+        outer.addView(btns);
 
-        outer.addView(cardFrame);
-        d.setContentView(outer);
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(outer);
+        d.setContentView(sv);
         if (d.getWindow() != null) {
             d.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            d.getWindow().setGravity(Gravity.BOTTOM);
         }
         d.show();
+    }
+
+    private Paint fitTextPaint(Paint src, String text, float maxW) {
+        Paint p = new Paint(src);
+        while (p.measureText(text) > maxW && p.getTextSize() > 10f) {
+            p.setTextSize(p.getTextSize() * 0.92f);
+        }
+        return p;
+    }
+
+    private void downloadIdCardPdf(Dialog fromDialog) {
+        final ThemeManager tm = host.theme();
+        final UserProfile p = host.profile();
+        final AppState s = host.state();
+        final boolean loggedIn = host.firebase().isLoggedIn();
+        final String emailVal = loggedIn ? emptyDash(host.firebase().getCurrentEmail()) : emptyDash(p.email);
+        com.studymaster.hsc.data.AcademicProfile ap = s.academic;
+        String clsLbl = com.studymaster.hsc.data.CurriculumRepository.getClassBnName(ap != null ? ap.classLevel : "hsc");
+        if (ap != null && com.studymaster.hsc.data.CurriculumRepository.classHasGroups(ap.classLevel)) {
+            clsLbl += " • " + com.studymaster.hsc.data.CurriculumRepository.getGroupLabel(ap.group);
+        }
+        final String fClsLbl = clsLbl;
+        int done = 0, steps = 0;
+        if (host.activeSyllabus() != null) {
+            for (SyllabusData.Subject sub : host.activeSyllabus()) {
+                for (SyllabusData.Chapter c : sub.chapters) {
+                    AppState.ChapterProgress pr = s.progress.get(c.id);
+                    if (pr != null) {
+                        if (pr.isDone()) done++;
+                        steps += pr.stepsDone();
+                    }
+                }
+            }
+        }
+        final int pct = host.totalSteps() > 0 ? Math.round(steps * 100f / host.totalSteps()) : 0;
+        final double hrs = s.totalStudySeconds() / 3600.0;
+        final int fDone = done;
+        host.toast("আইডি কার্ড PDF তৈরি হচ্ছে…", "ok");
+
+        new Thread(() -> {
+            byte[] bytes = null;
+            try {
+                Bitmap photo = null;
+                String url = p.photoUrl;
+                if (url != null && url.startsWith("data:")) photo = UiHelper.decodeBase64Bitmap(url);
+                else if (url != null && url.startsWith("http")) photo = UiHelper.downloadBitmap(url);
+                if (photo == null) photo = UiHelper.loadAssetBitmap(ctx, "images/default-avatar.png");
+
+                PdfDocument doc = new PdfDocument();
+                PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(842, 595, 1).create();
+                PdfDocument.Page page = doc.startPage(info);
+                Canvas canvas = page.getCanvas();
+
+                Paint whiteFill = new Paint();
+                whiteFill.setColor(Color.WHITE);
+                canvas.drawRect(0, 0, 842, 595, whiteFill);
+
+                float cardX = 56, cardY = 36, cardW = 730, cardH = 470;
+                RectF cardRect = new RectF(cardX, cardY, cardX + cardW, cardY + cardH);
+                Paint cardFill = new Paint();
+                cardFill.setColor(Color.WHITE);
+                canvas.drawRoundRect(cardRect, 20, 20, cardFill);
+                Paint border = new Paint();
+                border.setStyle(Paint.Style.STROKE);
+                border.setColor(Color.parseColor("#D8DDEA"));
+                border.setStrokeWidth(2.5f);
+                canvas.drawRoundRect(cardRect, 20, 20, border);
+
+                // header (clipped to card top)
+                canvas.save();
+                Path clip = new Path();
+                clip.addRoundRect(cardRect, 20, 20, Path.Direction.CW);
+                canvas.clipPath(clip);
+                Paint grad = new Paint();
+                grad.setShader(new LinearGradient(cardX, cardY, cardX + cardW, cardY,
+                        Color.parseColor("#5E4FDD"), Color.parseColor("#3D39AC"), Shader.TileMode.CLAMP));
+                canvas.drawRect(cardX, cardY, cardX + cardW, cardY + 58, grad);
+                canvas.restore();
+
+                Paint pTitle = new Paint();
+                pTitle.setColor(Color.WHITE);
+                pTitle.setTypeface(Fonts.numExtra(ctx));
+                pTitle.setTextSize(29);
+                canvas.drawText("Study Master", cardX + 24, cardY + 38, pTitle);
+                Paint pSub = new Paint();
+                pSub.setColor(Color.argb(220, 255, 255, 255));
+                pSub.setTypeface(Fonts.bold(ctx));
+                pSub.setTextSize(19);
+                pSub.setTextAlign(Paint.Align.RIGHT);
+                canvas.drawText("স্টুডেন্ট কার্ড", cardX + cardW - 24, cardY + 38, pSub);
+
+                if (photo != null) {
+                    RectF photoR = new RectF(cardX + 30, cardY + 88, cardX + 180, cardY + 278);
+                    canvas.save();
+                    Path pclip = new Path();
+                    pclip.addRoundRect(photoR, 16, 16, Path.Direction.CW);
+                    canvas.clipPath(pclip);
+                    float scale = Math.max(photoR.width() / photo.getWidth(), photoR.height() / photo.getHeight());
+                    float sw = photoR.width() / scale, sh = photoR.height() / scale;
+                    float left = (photo.getWidth() - sw) / 2f, top = (photo.getHeight() - sh) / 2f;
+                    canvas.drawBitmap(photo, new Rect((int) left, (int) top, (int) (left + sw), (int) (top + sh)), photoR, null);
+                    canvas.restore();
+                }
+
+                float textX = cardX + 210;
+                Paint pName = new Paint();
+                pName.setColor(Color.parseColor("#14213D"));
+                pName.setTypeface(Fonts.bold(ctx));
+                pName.setTextSize(32);
+                String nm = (p.fullName == null || p.fullName.isEmpty() ? "গেস্ট শিক্ষার্থী" : p.fullName).toUpperCase(Locale.US);
+                canvas.drawText(nm, textX, cardY + 132, fitTextPaint(pName, nm, cardW - (textX - cardX) - 30));
+
+                Paint pCollege = new Paint();
+                pCollege.setColor(Color.parseColor("#5D6B8C"));
+                pCollege.setTypeface(Fonts.reg(ctx));
+                pCollege.setTextSize(20);
+                String collegeTxt = p.college == null || p.college.isEmpty() ? "শিক্ষা প্রতিষ্ঠানের নাম নেই" : p.college;
+                canvas.drawText(collegeTxt, textX, cardY + 166, fitTextPaint(pCollege, collegeTxt, cardW - (textX - cardX) - 30));
+
+                Paint pClass = new Paint();
+                pClass.setColor(Color.parseColor("#2B3FE0"));
+                pClass.setTypeface(Fonts.bold(ctx));
+                pClass.setTextSize(22);
+                canvas.drawText(fClsLbl, textX, cardY + 200, fitTextPaint(pClass, fClsLbl, cardW - (textX - cardX) - 30));
+
+                Paint pLine = new Paint();
+                pLine.setColor(Color.parseColor("#E4E7F1"));
+                pLine.setStrokeWidth(2f);
+                canvas.drawLine(cardX + 30, cardY + 292, cardX + cardW - 30, cardY + 292, pLine);
+
+                Paint pLabel = new Paint();
+                pLabel.setColor(Color.parseColor("#8B94AB"));
+                pLabel.setTypeface(Fonts.reg(ctx));
+                pLabel.setTextSize(17);
+                Paint pValue = new Paint();
+                pValue.setColor(Color.parseColor("#14213D"));
+                pValue.setTypeface(Fonts.numBold(ctx));
+                pValue.setTextSize(25);
+                String[][] fields = {
+                        {"রোল", emptyDash(p.roll), "রেজিস্ট্রেশন", emptyDash(p.reg)},
+                        {"ব্যাচ", emptyDash(p.batch), "ইমেইল", emailVal},
+                };
+                float[] colX = {cardX + 30, cardX + cardW / 2f + 6};
+                for (int r = 0; r < fields.length; r++) {
+                    float y = cardY + 330 + r * 86;
+                    for (int cIdx = 0; cIdx < 2; cIdx++) {
+                        String lab = fields[r][cIdx * 2];
+                        String val = fields[r][cIdx * 2 + 1];
+                        canvas.drawText(lab, colX[cIdx], y, pLabel);
+                        canvas.drawText(val, colX[cIdx], y + 32, fitTextPaint(pValue, val, cardW / 2f - 50));
+                    }
+                }
+
+                Paint pStats = new Paint();
+                pStats.setColor(Color.parseColor("#4F46E5"));
+                pStats.setTypeface(Fonts.bold(ctx));
+                pStats.setTextSize(20);
+                String statsLine = "অধ্যায় শেষ " + SyllabusData.bn(fDone)
+                        + "  •  পড়ার ঘণ্টা " + SyllabusData.bn(String.format(Locale.US, "%.1f", hrs))
+                        + "  •  অগ্রগতি " + SyllabusData.bn(pct) + "%";
+                float sx = (842 - pStats.measureText(statsLine)) / 2f;
+                canvas.drawText(statsLine, sx, cardY + cardH + 46, pStats);
+
+                doc.finishPage(page);
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                doc.writeTo(baos);
+                doc.close();
+                bytes = baos.toByteArray();
+            } catch (Exception ignored) {}
+            final byte[] pdfBytes = bytes;
+            ((Activity) ctx).runOnUiThread(() -> {
+                if (pdfBytes == null) {
+                    host.toast("PDF তৈরি ব্যর্থ হয়েছে", "warn");
+                    return;
+                }
+                pendingIdPdf = pdfBytes;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/pdf");
+                i.putExtra(Intent.EXTRA_TITLE, "StudyMaster-Student-ID.pdf");
+                try {
+                    ((Activity) ctx).startActivityForResult(i, 4715);
+                } catch (Exception e) {
+                    host.toast("ফাইল সেভার পাওয়া যায়নি", "warn");
+                }
+            });
+        }).start();
     }
 
     // ---------- 2. EDIT PROFILE MODAL ----------
