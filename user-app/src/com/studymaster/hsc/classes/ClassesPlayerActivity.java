@@ -15,6 +15,8 @@ import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.view.MotionEvent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.view.Gravity;
@@ -87,6 +89,16 @@ public class ClassesPlayerActivity extends Activity {
     private android.os.PowerManager.WakeLock bgWakeLock;
     private boolean activityResumed = false;
     private double speed = 1.25;
+    private double holdSpeed = 2.0;
+    private double[] supportedRates = {0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2};
+    private final java.util.List<String> availableQualities = new java.util.ArrayList<>();
+    private boolean holdActive = false, holdArmed = false, holdCancelled = false;
+    private float holdDownX, holdDownY;
+    private TextView holdBadge;
+    private final Runnable holdTimer = () -> {
+        holdArmed = false;
+        if (!holdCancelled && playing && ready) setHoldActive(true);
+    };
     private float downX, downY;
     private long downTime, lastTapTime;
     private int brightIdx = 4; // 0..3 = 25/50/75/100%, 4 = auto
@@ -100,6 +112,9 @@ public class ClassesPlayerActivity extends Activity {
         cls = store.cls(classId);
         if (cls == null) { finish(); return; }
         speed = getSharedPreferences("classes_prefs", MODE_PRIVATE).getFloat("play_speed", 1.25f);
+        holdSpeed = getSharedPreferences("classes_prefs", MODE_PRIVATE).getFloat("hold_speed", 2f);
+        currentQuality = getSharedPreferences("classes_prefs", MODE_PRIVATE).getString("play_quality", "auto");
+        if (currentQuality == null || currentQuality.isEmpty()) currentQuality = "auto";
 
         session = new ClassesModels.Session();
         session.classId = cls.id;
@@ -163,6 +178,20 @@ public class ClassesPlayerActivity extends Activity {
         errorOverlay = buildErrorOverlay();
         errorOverlay.setVisibility(View.GONE);
         videoWrap.addView(errorOverlay);
+        holdBadge = ClsUi.txt(this, trimSpeed(holdSpeed) + "×", 15, Color.WHITE, true);
+        holdBadge.setGravity(Gravity.CENTER);
+        holdBadge.setPadding(ClsUi.dp(this, 16), ClsUi.dp(this, 8), ClsUi.dp(this, 16), ClsUi.dp(this, 8));
+        android.graphics.drawable.GradientDrawable holdBg = new android.graphics.drawable.GradientDrawable();
+        holdBg.setColor(0xB3000000);
+        holdBg.setCornerRadius(ClsUi.dp(this, 20));
+        holdBadge.setBackground(holdBg);
+        holdBadge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams holdLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        holdLp.topMargin = ClsUi.dp(this, 62);
+        holdBadge.setLayoutParams(holdLp);
+        videoWrap.addView(holdBadge);
         root.addView(videoWrap);
 
         // ---- below-video content (portrait) ----
@@ -790,6 +819,7 @@ public class ClassesPlayerActivity extends Activity {
             srv.videoId = cls.videoId;
             srv.startAt = Math.max(0, (long) lastPos >= 0 ? (long) lastPos : cls.positionSec);
             applyCaptionSetting(srv);
+            srv.quality = currentQuality;
             ready = false;
             web.loadUrl(srv.url());
         } catch (Exception ignored) {}
@@ -961,16 +991,172 @@ public class ClassesPlayerActivity extends Activity {
 
     private String currentQuality = "auto";
 
+
+    private void applyHoldSpeed(double sp) {
+        sp = clampRate(sp);
+        holdSpeed = sp;
+        getSharedPreferences("classes_prefs", MODE_PRIVATE).edit().putFloat("hold_speed", (float) sp).apply();
+        if (holdBadge != null) holdBadge.setText(trimSpeed(sp) + "×");
+        if (holdActive) callJs("setSpeed(" + sp + ")");
+        ClsUi.toast(this, "হোল্ড স্পিড: " + trimSpeed(sp) + "×");
+    }
+
+    private void setHoldActive(boolean on) {
+        if (on == holdActive) return;
+        holdActive = on;
+        try { callJs("setSpeed(" + (on ? holdSpeed : speed) + ")"); } catch (Exception ignored) {}
+        if (holdBadge != null) {
+            if (on) {
+                holdBadge.setText(trimSpeed(holdSpeed) + "×");
+                holdBadge.setVisibility(View.VISIBLE);
+            } else {
+                holdBadge.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void cancelHoldArm() {
+        handler.removeCallbacks(holdTimer);
+        holdArmed = false;
+    }
+
+    private boolean isPointOnControl(View parent, float rawX, float rawY) {
+        if (parent == null || !parent.isShown()) return false;
+        if (parent.isClickable()) {
+            Rect cr = new Rect();
+            if (parent.getGlobalVisibleRect(cr) && cr.contains((int) rawX, (int) rawY)) return true;
+        }
+        if (parent instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) parent;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (isPointOnControl(vg.getChildAt(i), rawX, rawY)) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isHoldTarget(float rawX, float rawY) {
+        if (videoWrap == null || !videoWrap.isShown()) return false;
+        if (controlsLocked) return false;
+        if (errorOverlay != null && errorOverlay.getVisibility() == View.VISIBLE) return false;
+        Rect r = new Rect();
+        if (!videoWrap.getGlobalVisibleRect(r) || !r.contains((int) rawX, (int) rawY)) return false;
+        if (seek != null && seek.getVisibility() == View.VISIBLE) {
+            Rect sr = new Rect();
+            if (seek.getGlobalVisibleRect(sr) && sr.contains((int) rawX, (int) rawY)) return false;
+        }
+        // Don't arm hold when the press starts on an overlay button (play, gear, fullscreen, ...).
+        if (overlayRoot != null && isPointOnControl(overlayRoot, rawX, rawY)) return false;
+        return true;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        try {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                holdCancelled = false;
+                cancelHoldArm();
+                if (isHoldTarget(ev.getRawX(), ev.getRawY())) {
+                    holdDownX = ev.getRawX();
+                    holdDownY = ev.getRawY();
+                    holdArmed = true;
+                    handler.postDelayed(holdTimer, 350);
+                }
+            }
+            // ACTION_MOVE intentionally ignored: once holding, moving the finger anywhere
+            // keeps the hold speed active. Only lifting the finger (UP) restores normal speed.
+            else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                holdCancelled = true;
+                cancelHoldArm();
+                if (holdActive) setHoldActive(false);
+            }
+        } catch (Exception ignored) {}
+        return super.dispatchTouchEvent(ev);
+    }
+
+    // YouTube only honors rates from getAvailablePlaybackRates(); clamp everything to that list.
+    private double clampRate(double r) {
+        double best = -1;
+        for (double s : supportedRates) if (s <= r + 0.001 && s > best) best = s;
+        if (best < 0) {
+            best = supportedRates[0];
+            for (double s : supportedRates) if (s < best) best = s;
+        }
+        return best;
+    }
+
+    private double effectiveRate() { return clampRate(holdActive ? holdSpeed : speed); }
+
+    private double[] speedOptions() { return supportedRates.clone(); }
+
+    private void onSupportedRates(double[] rates) {
+        if (rates == null || rates.length == 0) return;
+        java.util.Arrays.sort(rates);
+        supportedRates = rates;
+        double cs = clampRate(speed), ch = clampRate(holdSpeed);
+        if (Math.abs(cs - speed) > 0.001 || Math.abs(ch - holdSpeed) > 0.001) {
+            speed = cs; holdSpeed = ch;
+            getSharedPreferences("classes_prefs", MODE_PRIVATE).edit()
+                    .putFloat("play_speed", (float) cs).putFloat("hold_speed", (float) ch).apply();
+            if (speedLabel != null) speedLabel.setText(trimSpeed(cs) + "×");
+            if (fsSpeedBtn != null) fsSpeedBtn.setText(trimSpeed(cs) + "×");
+            callJs("setSpeed(" + effectiveRate() + ")");
+        }
+        if (holdBadge != null) holdBadge.setText(trimSpeed(holdSpeed) + "×");
+    }
+
+    private int qualityRank(String q) {
+        switch (q) {
+            case "small": return 0;
+            case "medium": return 1;
+            case "large": return 2;
+            case "hd720": return 3;
+            case "hd1080": return 4;
+            case "hd1440": return 5;
+            case "hd2160": return 6;
+            case "highres": return 7;
+            default: return -1;
+        }
+    }
+
+    private String[][] qualityOptions() {
+        java.util.List<String> levels = new java.util.ArrayList<>();
+        for (String q : availableQualities) {
+            if (!"auto".equals(q) && !levels.contains(q)) levels.add(q);
+        }
+        levels.sort((a, b) -> Integer.compare(qualityRank(b), qualityRank(a)));
+        java.util.List<String[]> opts = new java.util.ArrayList<>();
+        opts.add(new String[]{"auto", "সর্বোচ্চ (অটো)"});
+        for (String q : levels) opts.add(new String[]{q, qualityLabel(q)});
+        return opts.toArray(new String[0][]);
+    }
+
+    private String effectiveQualitySel() {
+        if (currentQuality == null || currentQuality.equals("auto") || currentQuality.equals("highres")) return "auto";
+        if (availableQualities.contains(currentQuality)) return currentQuality;
+        String best = "auto"; int br = -1;
+        for (String q : availableQualities) {
+            int r = qualityRank(q);
+            if (r > br) { br = r; best = q; }
+        }
+        return best;
+    }
+
     private void applySpeed(double sp) {
+        sp = clampRate(sp);
         speed = sp;
         getSharedPreferences("classes_prefs", MODE_PRIVATE).edit().putFloat("play_speed", (float) sp).apply();
         if (speedLabel != null) speedLabel.setText(trimSpeed(sp) + "×");
         if (fsSpeedBtn != null) fsSpeedBtn.setText(trimSpeed(sp) + "×");
-        callJs("setSpeed(" + sp + ")");
+        // While holding, don't jump to normal speed yet — releasing restores to this selected speed.
+        if (!holdActive) callJs("setSpeed(" + sp + ")");
     }
 
     private void applyQuality(String q, String label) {
         currentQuality = q;
+        getSharedPreferences("classes_prefs", MODE_PRIVATE).edit().putString("play_quality", q).apply();
+        try { PlayerServer.get().quality = q; } catch (Exception ignored) {}
         callJs("setQuality(\"" + q + "\")");
         ClsUi.toast(this, "কোয়ালিটি: " + label);
     }
@@ -1128,7 +1314,8 @@ public class ClassesPlayerActivity extends Activity {
 
     private String qualityLabel(String q) {
         switch (q) {
-            case "highres": return "সর্বোচ্চ (4K+)";
+            case "auto": return "সর্বোচ্চ (অটো)";
+            case "highres": return "সর্বোচ্চ (সোর্স)";
             case "hd2160": return "2160p (4K)";
             case "hd1440": return "1440p";
             case "hd1080": return "1080p";
@@ -1177,14 +1364,10 @@ public class ClassesPlayerActivity extends Activity {
             body.removeAllViews();
             body.addView(settingsSheetHeader("কোয়ালিটি", true, v -> showMain[0].run(), d));
             LinearLayout card = settingsGroupCard();
-            final String[][] qopts = {
-                    {"auto", "অটো"}, {"highres", "সর্বোচ্চ (4K+)"}, {"hd2160", "2160p (4K)"},
-                    {"hd1440", "1440p"}, {"hd1080", "1080p"}, {"hd720", "720p"},
-                    {"large", "480p"}, {"medium", "360p"}, {"small", "240p"}, {"tiny", "144p"}
-            };
+            final String[][] qopts = qualityOptions();
             for (int i = 0; i < qopts.length; i++) {
                 final String[] o = qopts[i];
-                final boolean sel = o[0].equals(currentQuality);
+                final boolean sel = o[0].equals(effectiveQualitySel());
                 LinearLayout row = ClsUi.hRow(this);
                 row.setPadding(ClsUi.dp(this, 16), ClsUi.dp(this, 12), ClsUi.dp(this, 16), ClsUi.dp(this, 12));
                 row.setClickable(true);
@@ -1219,7 +1402,7 @@ public class ClassesPlayerActivity extends Activity {
         final Runnable showSpeedSub = () -> {
             body.removeAllViews();
             body.addView(settingsSheetHeader("প্লেব্যাক গতি", true, v -> showMain[0].run(), d));
-            final double[] speeds = {0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5};
+            final double[] speeds = speedOptions();
             LinearLayout grid = new LinearLayout(this);
             grid.setOrientation(LinearLayout.VERTICAL);
             LinearLayout row = null;
@@ -1256,15 +1439,37 @@ public class ClassesPlayerActivity extends Activity {
             sv.scrollTo(0, 0);
         };
 
+
+        final Runnable showHoldSub = () -> {
+            body.removeAllViews();
+            body.addView(settingsSheetHeader("হোল্ড স্পিড", true, v -> showMain[0].run(), d));
+            body.addView(ClsUi.txt(this, "ভিডিওতে ট্যাপ করে ধরে রাখলে এই স্পিডে চলবে। ছেড়ে দিলে আগের স্পিডে ফিরে যাবে।", 12.5f, th.sub, false));
+            body.addView(ClsUi.spacer(this, 1, 8));
+            final java.util.List<Double> holdOpts = new java.util.ArrayList<>();
+            for (double s : supportedRates) if (s >= 1.49) holdOpts.add(s);
+            if (holdOpts.isEmpty()) holdOpts.add(clampRate(holdSpeed));
+            final double[] opts = new double[holdOpts.size()];
+            for (int i = 0; i < holdOpts.size(); i++) opts[i] = holdOpts.get(i);
+            for (final double sp : opts) {
+                body.addView(settingsOptionRow("ট্যাপ করে ধরলে " + trimSpeed(sp) + "×", Math.abs(sp - holdSpeed) < 0.01, v -> {
+                    applyHoldSpeed(sp);
+                    d.dismiss();
+                    showOverlayTemporarily();
+                }));
+            }
+        };
+
         showMain[0] = () -> {
             body.removeAllViews();
             body.addView(settingsSheetHeader("প্লেয়ার সেটিংস", false, null, d));
 
             // Group 1: Playback settings card
             LinearLayout pbCard = settingsGroupCard();
-            pbCard.addView(settingsMenuRow("sliders", 0xFF818CF8, "কোয়ালিটি", qualityLabel(currentQuality), v -> showQualitySub.run()));
+            pbCard.addView(settingsMenuRow("sliders", 0xFF818CF8, "কোয়ালিটি", qualityLabel(effectiveQualitySel()), v -> showQualitySub.run()));
             pbCard.addView(settingsDivider());
             pbCard.addView(settingsMenuRow("gauge-high", 0xFF38BDF8, "প্লেব্যাক গতি", trimSpeed(speed) + "×", v -> showSpeedSub.run()));
+            pbCard.addView(settingsDivider());
+            pbCard.addView(settingsMenuRow("bolt", 0xFFFBBF24, "হোল্ড স্পিড", trimSpeed(holdSpeed) + "×", v -> showHoldSub.run()));
             pbCard.addView(settingsDivider());
 
             // Captions inline switch row
@@ -1394,7 +1599,7 @@ public class ClassesPlayerActivity extends Activity {
     }
 
     private void showSpeedSheet() {
-        final double[] speeds = {0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5};
+        final double[] speeds = speedOptions();
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(ClsUi.txt(this, "প্লেব্যাক গতি", 19, th.text, true));
@@ -1416,18 +1621,15 @@ public class ClassesPlayerActivity extends Activity {
     }
 
     private void showQualitySheet() {
-        final String[][] opts = {
-                {"auto", "অটো"}, {"highres", "সর্বোচ্চ (4K+)"}, {"hd2160", "2160p (4K)"},
-                {"hd1440", "1440p"}, {"hd1080", "1080p"}, {"hd720", "720p"},
-                {"large", "480p"}, {"medium", "360p"}, {"small", "240p"}, {"tiny", "144p"}
-        };
+        final String[][] opts = qualityOptions();
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(ClsUi.txt(this, "কোয়ালিটি", 19, th.text, true));
         col.addView(ClsUi.spacer(this, 1, 8));
         final android.app.Dialog d = ClsUi.bottomSheet(this, th, col);
         for (final String[] o : opts) {
-            TextView row = ClsUi.txt(this, o[1], 16, th.text, false);
+            String label = o[1] + (o[0].equals(effectiveQualitySel()) ? "  ✓" : "");
+            TextView row = ClsUi.txt(this, label, 16, th.text, false);
             row.setPadding(ClsUi.dp(this, 4), ClsUi.dp(this, 14), ClsUi.dp(this, 4), ClsUi.dp(this, 14));
             row.setClickable(true);
             col.addView(row);
@@ -1562,6 +1764,7 @@ public class ClassesPlayerActivity extends Activity {
         srv.videoId = cls.videoId;
         srv.startAt = startAt;
         applyCaptionSetting(srv);
+        srv.quality = currentQuality;
         web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.loadUrl(srv.url());
     }
@@ -1633,6 +1836,9 @@ public class ClassesPlayerActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        holdCancelled = true;
+        cancelHoldArm();
+        if (holdActive) setHoldActive(false);
         activityResumed = false;
         try { web.resumeTimers(); } catch (Exception ignored) {}
         if (playing) acquireBgWakeLock();
@@ -1735,8 +1941,15 @@ public class ClassesPlayerActivity extends Activity {
             runOnUiThread(() -> {
                 ready = true;
                 lastPos = startSec;
-                callJs("setSpeed(" + speed + ")");
+                // Always restore the saved selected rates after (re)load — never fall back to 1x.
+                speed = getSharedPreferences("classes_prefs", MODE_PRIVATE).getFloat("play_speed", (float) speed);
+                holdSpeed = getSharedPreferences("classes_prefs", MODE_PRIVATE).getFloat("hold_speed", (float) holdSpeed);
+                speed = clampRate(speed);
+                holdSpeed = clampRate(holdSpeed);
+                callJs("setSpeed(" + effectiveRate() + ")");
+                callJs("setQuality(\"" + currentQuality + "\")");
                 callJs("playVideo()");
+                handler.postDelayed(() -> callJs("setSpeed(" + effectiveRate() + ")"), 700);
                 handler.postDelayed(() -> callJs("resizePlayer()"), 300);
             });
         }
@@ -1745,6 +1958,8 @@ public class ClassesPlayerActivity extends Activity {
                 playing = (st == 1);
                 playIcon.setImageResource(playing ? R.drawable.ic_pause : R.drawable.nav_play);
                 if (st == 1) {
+                    // Re-assert selected rate: YouTube resets it to 1x on rebuffer/reconnect/resume.
+                    callJs("setSpeed(" + effectiveRate() + ")");
                     if (!inPip) startBackgroundService();
                     if (inPip) updatePipParams();
                     scheduleHide();
@@ -1785,6 +2000,32 @@ public class ClassesPlayerActivity extends Activity {
                 if (!scrubbing && duration > 0) seek.setProgress((int) (cur * 1000 / duration));
                 curTime.setText(ClassesStore.fmtClock((long) cur));
                 durTime.setText(ClassesStore.fmtClock((long) duration));
+            });
+        }
+        @JavascriptInterface public void rates(final String json) {
+            runOnUiThread(() -> {
+                try {
+                    String t = json == null ? "" : json.replaceAll("[\\[\\]\\s]", "");
+                    if (t.isEmpty()) return;
+                    String[] parts = t.split(",");
+                    double[] arr = new double[parts.length];
+                    for (int i = 0; i < parts.length; i++) arr[i] = Double.parseDouble(parts[i]);
+                    onSupportedRates(arr);
+                } catch (Exception ignored) {}
+            });
+        }
+        @JavascriptInterface public void qualities(final String json) {
+            runOnUiThread(() -> {
+                try {
+                    String t = json == null ? "" : json.replaceAll("[\\[\\]\"\\s]", "");
+                    if (t.isEmpty()) return;
+                    java.util.List<String> list = new java.util.ArrayList<>();
+                    for (String q : t.split(",")) {
+                        if (!q.isEmpty() && !list.contains(q)) list.add(q);
+                    }
+                    availableQualities.clear();
+                    availableQualities.addAll(list);
+                } catch (Exception ignored) {}
             });
         }
     }
