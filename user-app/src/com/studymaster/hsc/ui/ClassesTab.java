@@ -283,8 +283,11 @@ public class ClassesTab {
         LinearLayout c = UiHelper.vBox(ctx);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setLayoutParams(UiHelper.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView v = UiHelper.text(ctx, value, 20, tm.txt, Fonts.numBold(ctx));
+        float vSize = value.length() > 8 ? 15f : 20f;
+        TextView v = UiHelper.text(ctx, value, vSize, tm.txt, Fonts.numBold(ctx));
         v.setGravity(Gravity.CENTER_HORIZONTAL);
+        v.setMaxLines(1);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
         c.addView(v);
         TextView l = UiHelper.text(ctx, label, 10.5f, tm.txt3, Fonts.semi(ctx));
         l.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -726,17 +729,36 @@ public class ClassesTab {
         r1.addView(vDivider(tm));
         r1.addView(statCol(tm, SyllabusData.bn(store.classes.size()), "ক্লাস"));
         ov.addView(r1);
+        View ovDiv = new View(ctx);
+        ovDiv.setBackgroundColor(tm.line);
+        LinearLayout.LayoutParams odLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(ctx, 1));
+        odLp.setMargins(0, UiHelper.dp(ctx, 14), 0, UiHelper.dp(ctx, 12));
+        ovDiv.setLayoutParams(odLp);
+        ov.addView(ovDiv);
         LinearLayout r2 = UiHelper.hBox(ctx);
-        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        r2lp.setMargins(0, UiHelper.dp(ctx, 12), 0, 0);
-        r2.setLayoutParams(r2lp);
         r2.addView(statCol(tm, SyllabusData.bn(store.completedCount()), "সম্পন্ন"));
         r2.addView(vDivider(tm));
         r2.addView(statCol(tm, SyllabusData.bn(store.classes.size() - store.completedCount()), "বাকি"));
-        r2.addView(vDivider(tm));
-        r2.addView(statCol(tm, UiKit.bnDuration(store.totalWatchedSec()), "পড়ার সময়"));
         ov.addView(r2);
+        // total study time: full-width strip (long duration text never wraps)
+        LinearLayout studyStrip = UiHelper.hBox(ctx);
+        LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ssLp.setMargins(0, UiHelper.dp(ctx, 14), 0, 0);
+        studyStrip.setLayoutParams(ssLp);
+        studyStrip.addView(Icons.view(ctx, "stopwatch", 18, tm.brand));
+        studyStrip.addView(UiHelper.hSpacer(ctx, 8));
+        studyStrip.addView(UiHelper.text(ctx, "মোট পড়ার সময়", 13.5f, tm.txt2, Fonts.semi(ctx)));
+        View stripSpacer = new View(ctx);
+        stripSpacer.setLayoutParams(UiHelper.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        studyStrip.addView(stripSpacer);
+        TextView studyVal = UiHelper.text(ctx, UiKit.bnDuration(store.totalWatchedSec()),
+            16.5f, tm.txt, Fonts.numBold(ctx));
+        studyVal.setMaxLines(1);
+        studyVal.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        studyStrip.addView(studyVal);
+        ov.addView(studyStrip);
         addCard(ov, 4);
 
         // syllabus-linked section

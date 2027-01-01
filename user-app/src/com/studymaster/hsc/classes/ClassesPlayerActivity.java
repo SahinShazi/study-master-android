@@ -74,6 +74,9 @@ public class ClassesPlayerActivity extends Activity {
     private boolean controlsLocked = false, inPip = false, wasFullscreenBeforePip = false;
     private boolean bgServiceRunning = false;
     private long reportedDelta = 0;
+    private long lastWallMs = 0;
+    private double realWatchedAccum = 0;
+    private long realCreditedWhole = 0;
     private boolean reportedCompletion = false;
     private BroadcastReceiver pipReceiver;
     private static final String PIP_ACTION = "com.studymaster.hsc.PIP_TOGGLE";
@@ -90,6 +93,22 @@ public class ClassesPlayerActivity extends Activity {
     private boolean activityResumed = false;
     private double speed = 1.25;
     private double holdSpeed = 2.0;
+    private FrameLayout startupCover, bufferShield;
+    private View topMask, botMask;
+    private final Runnable hideMasksRunnable = () -> hideChromeMasksNow();
+    private boolean pinchActive = false;
+    private float pinchStartDist = 1f, pinchStartScale = 1f;
+    private float pinchStartMidX, pinchStartMidY, pinchBaseTX, pinchBaseTY;
+    private final Runnable singleTapRunnable = () -> {
+        try {
+            if (controlsLocked) return;
+            if (overlayRoot != null && overlayRoot.getVisibility() == View.VISIBLE) {
+                hideOverlayNow();
+                hideChromeMasksNow();
+            }
+            else showOverlayTemporarily();
+        } catch (Exception ignored) {}
+    };
     private double[] supportedRates = {0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2};
     private final java.util.List<String> availableQualities = new java.util.ArrayList<>();
     private boolean holdActive = false, holdArmed = false, holdCancelled = false;
@@ -156,21 +175,28 @@ public class ClassesPlayerActivity extends Activity {
                         return true;
                     }
                     long now = System.currentTimeMillis();
-                    float w = v.getWidth();
                     if (lastTapTime > 0 && now - lastTapTime < 320) {
                         lastTapTime = 0;
-                        if (ev.getX() < w / 3f) { callJs("seekBy(-10)"); showOverlayTemporarily(); }
-                        else if (ev.getX() > 2 * w / 3f) { callJs("seekBy(10)"); showOverlayTemporarily(); }
+                        handler.removeCallbacks(singleTapRunnable);
+                        togglePlayPause();
                     } else {
                         lastTapTime = now;
-                        if (overlayRoot != null && overlayRoot.getVisibility() == View.VISIBLE && playing) hideOverlayNow();
-                        else showOverlayTemporarily();
+                        handler.removeCallbacks(singleTapRunnable);
+                        handler.postDelayed(singleTapRunnable, 300);
                     }
                 }
             }
             return true; // consume: YouTube tap chrome (logo/share/pause flash) never appears
         });
         videoWrap.addView(web);
+        startupCover = buildStartupCover();
+        videoWrap.addView(startupCover);
+        bufferShield = buildBufferShield();
+        videoWrap.addView(bufferShield);
+        topMask = buildChromeMask(true);
+        videoWrap.addView(topMask);
+        botMask = buildChromeMask(false);
+        videoWrap.addView(botMask);
         overlayRoot = buildOverlay();
         videoWrap.addView(overlayRoot);
         unlockBtn = buildUnlockBtn();
@@ -314,7 +340,8 @@ public class ClassesPlayerActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setImageResource(R.drawable.ic_unlock);
         iv.setColorFilter(Color.WHITE);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(ClsUi.dp(this, 20), ClsUi.dp(this, 20));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(ClsUi.dp(this, 22), ClsUi.dp(this, 22));
         ilp.gravity = Gravity.CENTER;
         iv.setLayoutParams(ilp);
         b.addView(iv);
@@ -329,6 +356,8 @@ public class ClassesPlayerActivity extends Activity {
         ov.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ov.setClickable(false);
+        // (YouTube chrome masks live in videoWrap: topMask/botMask, see updateChromeMasks)
+
 
         // top row: back | lock (fullscreen) + brightness
         LinearLayout topRow = ClsUi.hRow(this);
@@ -359,11 +388,12 @@ public class ClassesPlayerActivity extends Activity {
         topRow.addView(ClsUi.hSpacerWeight(this));
 
         lockBtn = new FrameLayout(this);
-        lockBtn.setLayoutParams(ClsUi.hRow(this).getLayoutParams() == null ? null : new LinearLayout.LayoutParams(
+        lockBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 ClsUi.dp(this, 42), ClsUi.dp(this, 42)));
         lockIcon = new ImageView(this);
         lockIcon.setImageResource(R.drawable.ic_lock);
         lockIcon.setColorFilter(Color.WHITE);
+        lockIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams lkp = new FrameLayout.LayoutParams(ClsUi.dp(this, 21), ClsUi.dp(this, 21));
         lkp.gravity = Gravity.CENTER;
         lockIcon.setLayoutParams(lkp);
@@ -432,7 +462,7 @@ public class ClassesPlayerActivity extends Activity {
         piLp.gravity = Gravity.CENTER;
         playIcon.setLayoutParams(piLp);
         playBox.addView(playIcon);
-        playBox.setOnClickListener(v -> { if (ready) { callJs(playing ? "pauseVideo()" : "playVideo()"); showOverlayTemporarily(); } });
+        playBox.setOnClickListener(v -> togglePlayPause());
         centerRow.addView(playBox);
         centerRow.addView(seekStepBtn("rotate-right", 10));
         nextCenterBtn = transportIconBtn(R.drawable.ic_next, 44, v -> neighbour(1));
@@ -664,28 +694,32 @@ public class ClassesPlayerActivity extends Activity {
     }
 
     private void toggleLock() {
-        controlsLocked = !controlsLocked;
-        orientationLocked = controlsLocked;
-        if (controlsLocked) {
-            // Locked: orientation fixed in landscape AND every control hidden.
-            // Only the small unlock button (outside the overlay) stays visible.
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        if (!controlsLocked) {
+            // Lock = true fullscreen: fixed landscape, immersive bars, video
+            // fills the screen and the below-video content is hidden.
+            controlsLocked = true;
+            orientationLocked = true;
             if (lockIcon != null) {
                 lockIcon.setImageResource(R.drawable.ic_lock);
                 lockIcon.setColorFilter(0xFFFBBF24);
             }
+            enterFullscreen();
             hideOverlayNow();
             if (unlockBtn != null) unlockBtn.setVisibility(View.VISIBLE);
             ClsUi.toast(this, "কন্ট্রোল লক হয়েছে — আনলক বাটনে ট্যাপ করুন");
         } else {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            if (lockIcon != null) {
-                lockIcon.setImageResource(R.drawable.ic_unlock);
-                lockIcon.setColorFilter(Color.WHITE);
+            // Unlock = leave fullscreen back to the inline portrait layout.
+            // exitFullscreen() clears the lock state + icons itself; preserve
+            // the user's brightness choice across the restore.
+            int savedBright = brightIdx;
+            exitFullscreen();
+            if (savedBright >= 0 && savedBright < 4) {
+                brightIdx = savedBright;
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = new int[]{25, 50, 75, 100}[savedBright] / 100f;
+                getWindow().setAttributes(lp);
             }
-            if (unlockBtn != null) unlockBtn.setVisibility(View.GONE);
             ClsUi.toast(this, "লক খোলা হয়েছে");
-            showOverlayTemporarily();
         }
     }
 
@@ -821,12 +855,15 @@ public class ClassesPlayerActivity extends Activity {
             applyCaptionSetting(srv);
             srv.quality = currentQuality;
             ready = false;
+            resetVideoZoom();
+            showStartupCover();
             web.loadUrl(srv.url());
         } catch (Exception ignored) {}
     }
 
     private void enterPip() {
         if (inPip || !ready) return;
+        resetVideoZoom();
         try {
             wasFullscreenBeforePip = fullscreen;
             if (!fullscreen) {
@@ -934,7 +971,7 @@ public class ClassesPlayerActivity extends Activity {
         pipReceiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 if (!ready) return;
-                callJs(playing ? "pauseVideo()" : "playVideo()");
+                togglePlayPause();
             }
         };
         IntentFilter filter = new IntentFilter(PIP_ACTION);
@@ -1063,13 +1100,22 @@ public class ClassesPlayerActivity extends Activity {
                     holdArmed = true;
                     handler.postDelayed(holdTimer, 350);
                 }
-            }
-            // ACTION_MOVE intentionally ignored: once holding, moving the finger anywhere
-            // keeps the hold speed active. Only lifting the finger (UP) restores normal speed.
-            else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            } else if (act == MotionEvent.ACTION_POINTER_DOWN) {
                 holdCancelled = true;
                 cancelHoldArm();
                 if (holdActive) setHoldActive(false);
+                if (ev.getPointerCount() >= 2) beginPinch(ev);
+            } else if (act == MotionEvent.ACTION_MOVE) {
+                if (pinchActive && ev.getPointerCount() >= 2) updatePinch(ev);
+                // Single-finger MOVE intentionally ignored for hold: once holding,
+                // moving the finger anywhere keeps the hold speed active.
+            } else if (act == MotionEvent.ACTION_POINTER_UP) {
+                pinchActive = false;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                holdCancelled = true;
+                cancelHoldArm();
+                if (holdActive) setHoldActive(false);
+                pinchActive = false;
             }
         } catch (Exception ignored) {}
         return super.dispatchTouchEvent(ev);
@@ -1141,6 +1187,194 @@ public class ClassesPlayerActivity extends Activity {
             if (r > br) { br = r; best = q; }
         }
         return best;
+    }
+
+
+    private View buildChromeMask(boolean top) {
+        View v = new View(this);
+        android.graphics.drawable.GradientDrawable g;
+        if (top) {
+            g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF000000, 0xFF000000, 0x00000000});
+            v.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ClsUi.dp(this, 72), Gravity.TOP));
+        } else {
+            g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0xFF000000, 0xFF000000});
+            v.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ClsUi.dp(this, 88), Gravity.BOTTOM));
+        }
+        v.setBackground(g);
+        v.setVisibility(View.GONE);
+        return v;
+    }
+
+    private void showChromeMasks(long delayMs) {
+        try {
+            if (topMask != null) topMask.setVisibility(View.VISIBLE);
+            if (botMask != null) botMask.setVisibility(View.VISIBLE);
+            handler.removeCallbacks(hideMasksRunnable);
+            handler.postDelayed(hideMasksRunnable, delayMs);
+        } catch (Exception ignored) {}
+    }
+
+    private void hideChromeMasksNow() {
+        try {
+            handler.removeCallbacks(hideMasksRunnable);
+            if (topMask != null) topMask.setVisibility(View.GONE);
+            if (botMask != null) botMask.setVisibility(View.GONE);
+        } catch (Exception ignored) {}
+    }
+
+    private void togglePlayPause() {
+        if (!ready || web == null) return;
+        if (playing) {
+            callJs("pauseVideo()");
+        } else {
+            try { web.resumeTimers(); } catch (Exception ignored) {}
+            try { web.onResume(); } catch (Exception ignored) {}
+            callJs("playVideo()");
+        }
+        showOverlayTemporarily();
+    }
+
+    private FrameLayout buildStartupCover() {
+        FrameLayout c = new FrameLayout(this);
+        c.setBackgroundColor(Color.BLACK);
+        c.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        try { ClassesWidgets.loadThumb(thumb, cls.videoId); } catch (Exception ignored) {}
+        c.addView(thumb);
+        View dim = new View(this);
+        dim.setBackgroundColor(0x4D000000);
+        dim.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        c.addView(dim);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+        try {
+            pb.getIndeterminateDrawable().setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN);
+        } catch (Exception ignored) {}
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+            ClsUi.dp(this, 40), ClsUi.dp(this, 40));
+        pbLp.gravity = Gravity.CENTER_HORIZONTAL;
+        pb.setLayoutParams(pbLp);
+        col.addView(pb);
+        col.addView(ClsUi.spacer(this, 1, 10));
+        TextView lt = ClsUi.txt(this, "লোড হচ্ছে...", 14, Color.WHITE, true);
+        lt.setGravity(Gravity.CENTER);
+        col.addView(lt);
+        col.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        c.addView(col);
+        return c;
+    }
+
+    private FrameLayout buildBufferShield() {
+        FrameLayout s = new FrameLayout(this);
+        s.setBackgroundColor(0x66000000);
+        s.setLayoutParams(new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
+        try {
+            pb.getIndeterminateDrawable().setColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN);
+        } catch (Exception ignored) {}
+        FrameLayout.LayoutParams pbLp = new FrameLayout.LayoutParams(
+            ClsUi.dp(this, 44), ClsUi.dp(this, 44), Gravity.CENTER);
+        pb.setLayoutParams(pbLp);
+        s.addView(pb);
+        s.setVisibility(View.GONE);
+        return s;
+    }
+
+    private void showStartupCover() {
+        try {
+            if (startupCover != null) {
+                startupCover.animate().cancel();
+                startupCover.setAlpha(1f);
+                startupCover.setVisibility(View.VISIBLE);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void hideStartupCover() {
+        try {
+            if (startupCover != null && startupCover.getVisibility() == View.VISIBLE) {
+                startupCover.animate().alpha(0f).setDuration(250)
+                    .withEndAction(() -> {
+                        startupCover.setVisibility(View.GONE);
+                        startupCover.setAlpha(1f);
+                    }).start();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void showBufferShield() {
+        try { if (bufferShield != null) bufferShield.setVisibility(View.VISIBLE); } catch (Exception ignored) {}
+    }
+
+    private void hideBufferShield() {
+        try { if (bufferShield != null) bufferShield.setVisibility(View.GONE); } catch (Exception ignored) {}
+    }
+
+    private void resetVideoZoom() {
+        pinchActive = false;
+        try {
+            if (web != null) {
+                web.setScaleX(1f);
+                web.setScaleY(1f);
+                web.setTranslationX(0f);
+                web.setTranslationY(0f);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void beginPinch(MotionEvent ev) {
+        try {
+            float dx = ev.getX(0) - ev.getX(1), dy = ev.getY(0) - ev.getY(1);
+            float d = (float) Math.hypot(dx, dy);
+            if (d < 1f || web == null) return;
+            pinchStartDist = d;
+            pinchStartScale = web.getScaleX();
+            pinchStartMidX = (ev.getX(0) + ev.getX(1)) / 2f;
+            pinchStartMidY = (ev.getY(0) + ev.getY(1)) / 2f;
+            pinchBaseTX = web.getTranslationX();
+            pinchBaseTY = web.getTranslationY();
+            web.setPivotX(web.getWidth() / 2f);
+            web.setPivotY(web.getHeight() / 2f);
+            pinchActive = true;
+        } catch (Exception ignored) {}
+    }
+
+    private void updatePinch(MotionEvent ev) {
+        try {
+            if (web == null || pinchStartDist < 1f) return;
+            float dx = ev.getX(0) - ev.getX(1), dy = ev.getY(0) - ev.getY(1);
+            float d = (float) Math.hypot(dx, dy);
+            float scale = pinchStartScale * (d / pinchStartDist);
+            if (scale < 1f) scale = 1f;
+            if (scale > 3f) scale = 3f;
+            float midX = (ev.getX(0) + ev.getX(1)) / 2f;
+            float midY = (ev.getY(0) + ev.getY(1)) / 2f;
+            float maxX = Math.max(0f, web.getWidth() * (scale - 1f) / 2f);
+            float maxY = Math.max(0f, web.getHeight() * (scale - 1f) / 2f);
+            float tx = pinchBaseTX + (midX - pinchStartMidX);
+            float ty = pinchBaseTY + (midY - pinchStartMidY);
+            if (tx > maxX) tx = maxX; if (tx < -maxX) tx = -maxX;
+            if (ty > maxY) ty = maxY; if (ty < -maxY) ty = -maxY;
+            web.setScaleX(scale);
+            web.setScaleY(scale);
+            web.setTranslationX(tx);
+            web.setTranslationY(ty);
+        } catch (Exception ignored) {}
     }
 
     private void applySpeed(double sp) {
@@ -1683,11 +1917,12 @@ public class ClassesPlayerActivity extends Activity {
 
     private void openClass(String id) {
         saveNow();
+        ClassesModels.Cls target = store.cls(id);
         Intent i = new Intent(this, ClassesPlayerActivity.class);
         i.putExtra("class_id", id);
-        i.putExtra("start_at", 0L);
+        i.putExtra("start_at", target != null ? target.positionSec : 0L);
         startActivity(i);
-        finish();
+        // singleTop: delivered via onNewIntent -> recreate() reloads the new class in place.
     }
 
     private void neighbour(int dir) {
@@ -1746,6 +1981,13 @@ public class ClassesPlayerActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        try {
+            String nid = intent.getStringExtra("class_id");
+            if (nid != null && !nid.equals(classId)) {
+                saveNow();
+                recreate();
+            }
+        } catch (Exception ignored) {}
     }
 
     private void setupWeb() {
@@ -1766,6 +2008,8 @@ public class ClassesPlayerActivity extends Activity {
         applyCaptionSetting(srv);
         srv.quality = currentQuality;
         web.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        resetVideoZoom();
+        showStartupCover();
         web.loadUrl(srv.url());
     }
 
@@ -1941,6 +2185,9 @@ public class ClassesPlayerActivity extends Activity {
             runOnUiThread(() -> {
                 ready = true;
                 lastPos = startSec;
+                lastWallMs = System.currentTimeMillis();
+                realWatchedAccum = 0;
+                realCreditedWhole = 0;
                 // Always restore the saved selected rates after (re)load — never fall back to 1x.
                 speed = getSharedPreferences("classes_prefs", MODE_PRIVATE).getFloat("play_speed", (float) speed);
                 holdSpeed = getSharedPreferences("classes_prefs", MODE_PRIVATE).getFloat("hold_speed", (float) holdSpeed);
@@ -1951,19 +2198,27 @@ public class ClassesPlayerActivity extends Activity {
                 callJs("playVideo()");
                 handler.postDelayed(() -> callJs("setSpeed(" + effectiveRate() + ")"), 700);
                 handler.postDelayed(() -> callJs("resizePlayer()"), 300);
+                handler.postDelayed(() -> { if (!playing) hideStartupCover(); }, 6000);
             });
         }
         @JavascriptInterface public void state(final int st) {
             runOnUiThread(() -> {
                 playing = (st == 1);
+                if (st == 1) showChromeMasks(4500);
+                else if (st == 3) showChromeMasks(2500);
+                else showChromeMasks(5000);
                 playIcon.setImageResource(playing ? R.drawable.ic_pause : R.drawable.nav_play);
                 if (st == 1) {
+                    hideStartupCover();
+                    hideBufferShield();
                     // Re-assert selected rate: YouTube resets it to 1x on rebuffer/reconnect/resume.
                     callJs("setSpeed(" + effectiveRate() + ")");
                     if (!inPip) startBackgroundService();
                     if (inPip) updatePipParams();
                     scheduleHide();
                 } else {
+                    if (st == 3) showBufferShield();
+                    else hideBufferShield();
                     if (activityResumed && !wasPlayingBeforePause) stopBackgroundService();
                     if (inPip) updatePipParams();
                     showOverlay();
@@ -1978,6 +2233,8 @@ public class ClassesPlayerActivity extends Activity {
         }
         @JavascriptInterface public void error(final int code) {
             runOnUiThread(() -> {
+                hideStartupCover();
+                hideBufferShield();
                 if (errorOverlay != null) errorOverlay.setVisibility(View.VISIBLE);
                 playing = false;
                 if (playIcon != null) playIcon.setImageResource(R.drawable.nav_play);
@@ -1986,11 +2243,24 @@ public class ClassesPlayerActivity extends Activity {
         @JavascriptInterface public void time(final double cur, final double dur) {
             runOnUiThread(() -> {
                 if (dur > 0) duration = dur;
+                long nowWallMs = System.currentTimeMillis();
+                double wallDelta = lastWallMs > 0 ? (nowWallMs - lastWallMs) / 1000.0 : 0;
+                lastWallMs = nowWallMs;
                 if (playing && lastPos >= 0 && cur >= lastPos) {
-                    double delta = Math.min(cur - lastPos, 2.0);
-                    if (delta > 0.05) {
-                        cls.watchedSec += (long) Math.round(delta);
-                        if (session != null) session.watchedSec += (long) Math.round(delta);
+                    double vidDelta = cur - lastPos;
+                    // Credit REAL elapsed seconds only: at 2x the video advances
+                    // 2s per real second, but study time must grow by wall-clock.
+                    // credit is capped by wallDelta, so seeks never over-credit.
+                    if (vidDelta > 0.05 && wallDelta > 0 && wallDelta < 30 && vidDelta < 30) {
+                        double credit = Math.min(wallDelta, vidDelta);
+                        realWatchedAccum += credit;
+                        long whole = (long) Math.floor(realWatchedAccum);
+                        if (whole > realCreditedWhole) {
+                            long add = whole - realCreditedWhole;
+                            realCreditedWhole = whole;
+                            cls.watchedSec += add;
+                            if (session != null) session.watchedSec += add;
+                        }
                     }
                 }
                 lastPos = cur;
